@@ -36,6 +36,15 @@ morning_text = "dzien dobry"
 morning_greetings = ["Hej!", "Hejka", "Czesc", "Siema", "Witaj", "Halo!"]
 night_text = "dobranoc"
 
+# Current weather in the header instead of the title: icon + temperature.
+# In the morning it takes turns with the greeting. Open-Meteo: free, no key.
+[weather]
+enabled = true
+latitude = 52.42         # Poznan Ogrody, rounded to ~1 km
+longitude = 16.88
+interval = 600           # seconds between updates (min 300)
+windy_kmh = 30           # wind icon from this wind speed, unless it rains or snows
+
 # Sections are drawn top to bottom. `code` is the PEKA bollard code
 # (= GTFS stop_code), find it with: python3 peka.py bollards <stop name>
 [[stops]]

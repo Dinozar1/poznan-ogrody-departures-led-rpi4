@@ -28,6 +28,9 @@ LIVE = (0, 220, 80)  # real-time prediction
 SCHEDULED = (90, 150, 255)  # default for timetable-only departures
 MUTED = (90, 90, 90)
 BIG_CLOCK = (255, 140, 0)
+TEMP_COLD = (120, 180, 255)  # <= 0 C
+TEMP = (220, 220, 220)
+TEMP_HOT = (255, 140, 0)  # >= 25 C
 GREETING_MORNING = (255, 200, 60)
 GREETING_NIGHT = (120, 90, 220)
 
@@ -174,6 +177,11 @@ def departures_within(sections: list[Section], now: datetime, within: timedelta)
     )
 
 
+def temperature_color(celsius: float) -> tuple[int, int, int]:
+    t = round(celsius)
+    return TEMP_COLD if t <= 0 else TEMP_HOT if t >= 25 else TEMP
+
+
 def plain(text: str) -> str:
     """Strip Polish diacritics (the board shows ASCII only)."""
     return text.translate(_PL)
@@ -221,8 +229,9 @@ def render(frame: Frame, now: datetime, fonts: Fonts, abbreviations: dict[str, s
         frame.title_icon.draw(img, 0, 0)
         x = frame.title_icon.width + 2
     title = font.fit(plain(frame.title), clock_x - 2 - x)
-    font.draw(img, x, 0, title, TITLE_ERROR if frame.error else frame.title_color)
-    font.draw(img, clock_x, 0, clock, CLOCK)
+    font.draw(img, x, 0, title, frame.title_color)
+    # the clock follows PEKA: red when PEKA cannot be reached
+    font.draw(img, clock_x, 0, clock, TITLE_ERROR if frame.error else CLOCK)
     y = pitch
 
     rows = board_rows(frame, font, height)

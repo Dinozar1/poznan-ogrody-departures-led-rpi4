@@ -17,12 +17,18 @@ import tomllib
 from datetime import datetime, time as dtime, timedelta
 from pathlib import Path
 
+import requests
+
 import art
 import display
+import weather
 from peka import WARSAW, Departure, PekaClient, PekaError, ServerClock
 
 log = logging.getLogger("departures")
 MIN_POLL_INTERVAL = 30
+MIN_WEATHER_INTERVAL = 300
+WEATHER_STALE_AFTER = 3600  # seconds; older weather is not shown
+HEADER_SWAP_SECONDS = 5  # morning: greeting and weather take turns in the header
 
 
 class Poller(threading.Thread):
@@ -97,6 +103,50 @@ class Poller(threading.Thread):
             return data, self._error
 
 
+class WeatherPoller(threading.Thread):
+    """Fetches the current weather every `interval` seconds in the background."""
+
+    def __init__(self, cfg: dict, timeout: float):
+        super().__init__(name="weather", daemon=True)
+        self.cfg = cfg
+        self.timeout = timeout
+        self.interval = max(MIN_WEATHER_INTERVAL, cfg["interval"])
+        self.session = requests.Session()
+        self.stopped = threading.Event()
+        self._lock = threading.Lock()
+        self._weather: weather.Weather | None = None
+        self._fetched_at: float | None = None
+
+    def run(self) -> None:
+        while not self.stopped.is_set():
+            self.step()
+            self.stopped.wait(self.interval)
+
+    def step(self) -> None:
+        try:
+            w = weather.fetch(self.cfg["latitude"], self.cfg["longitude"], self.timeout, self.session)
+        except weather.WeatherError as exc:
+            log.warning("%s", exc)
+            return
+        log.info("weather: %s, code %d, wind %.0f km/h", w.label(), w.code, w.wind_kmh)
+        with self._lock:
+            self._weather, self._fetched_at = w, time.monotonic()
+
+    def snapshot(self) -> weather.Weather | None:
+        with self._lock:
+            if self._fetched_at is None or time.monotonic() - self._fetched_at > WEATHER_STALE_AFTER:
+                return None
+            return self._weather
+
+
+WEATHER_DEFAULTS = {
+    "enabled": True,
+    "latitude": 52.42,
+    "longitude": 16.88,
+    "interval": 600,
+    "windy_kmh": 30,
+}
+
 SCHEDULE_DEFAULTS = {
     "morning_start": "04:00",
     "day_start": "09:00",
@@ -125,6 +175,7 @@ def load_config(path: Path) -> dict:
         except ValueError:
             raise SystemExit(f"{path}: schedule.{key} must look like HH:MM") from None
     cfg["schedule"] = sched
+    cfg["weather"] = {**WEATHER_DEFAULTS, **cfg.get("weather", {})}
     for stop in cfg["stops"]:
         fmt = stop.setdefault("scheduled_format", "min")
         if fmt not in ("min", "clock"):
@@ -146,7 +197,14 @@ def period_at(t: dtime, sched: dict) -> str:
     return "day"
 
 
-def build_frame(cfg: dict, poller: Poller, now: datetime) -> tuple[display.Frame, int]:
+def _show_weather(frame: display.Frame, w: weather.Weather, windy_kmh: float) -> None:
+    frame.title = w.label()
+    frame.title_icon = art.WEATHER_ICONS[w.kind(windy_kmh)]
+    frame.title_color = display.temperature_color(w.temperature)
+
+
+def build_frame(cfg: dict, poller: Poller, now: datetime,
+                current_weather: weather.Weather | None = None) -> tuple[display.Frame, int]:
     """The frame to draw at `now` and the brightness to draw it with."""
     data, error = poller.snapshot()
     sections = [
@@ -160,6 +218,11 @@ def build_frame(cfg: dict, poller: Poller, now: datetime) -> tuple[display.Frame
     ]
     frame = display.Frame(title=cfg["display"]["title"], sections=sections, error=error)
 
+    # the header shows the weather (icon + temperature) instead of the title
+    windy = cfg["weather"]["windy_kmh"]
+    if current_weather:
+        _show_weather(frame, current_weather, windy)
+
     sched = cfg["schedule"]
     local = now.astimezone(WARSAW)
     period = period_at(local.time(), sched)
@@ -167,10 +230,13 @@ def build_frame(cfg: dict, poller: Poller, now: datetime) -> tuple[display.Frame
         return frame, cfg["matrix"]["brightness"]
 
     if period == "morning":
-        # small greeting + icon in the header instead of the title, so all
-        # departure rows stay; both change randomly every 15 minutes
+        # small greeting + icon in the header, taking turns with the weather,
+        # so all departure rows stay; greeting and icon change every 15 minutes
         pick = art.morning_pick(local, sched["morning_greetings"])
-        frame.title, frame.title_icon, frame.title_color = pick.greeting, pick.icon, display.GREETING_MORNING
+        greeting_turn = int(now.timestamp()) // HEADER_SWAP_SECONDS % 2 == 0
+        if greeting_turn or not current_weather:
+            frame.title, frame.title_icon = pick.greeting, pick.icon
+            frame.title_color = display.GREETING_MORNING
         frame.greeting, frame.greeting_color = sched["morning_text"], display.GREETING_MORNING
         frame.big_icons = pick.big_icons
     else:
@@ -208,6 +274,8 @@ def main() -> int:
     client = PekaClient(timeout=cfg["api"]["timeout"])
     clock = ServerClock(client)
     poller = Poller(client, clock, cfg["stops"], cfg["api"])
+    weather_poller = (WeatherPoller(cfg["weather"], cfg["api"]["timeout"])
+                      if cfg["weather"]["enabled"] else None)
 
     shift = timedelta(0)
     if args.time:
@@ -217,7 +285,8 @@ def main() -> int:
 
     def next_frame(with_text: bool = False):
         now = clock.now() + shift
-        frame, brightness = build_frame(cfg, poller, now)
+        current_weather = weather_poller.snapshot() if weather_poller else None
+        frame, brightness = build_frame(cfg, poller, now, current_weather)
         if args.scene and frame.night_scene:
             frame.night_scene = args.scene
         size = (cfg["matrix"]["cols"], cfg["matrix"]["rows"])
@@ -227,6 +296,8 @@ def main() -> int:
 
     if args.png:
         poller.step()
+        if weather_poller:
+            weather_poller.step()
         img, text, brightness = next_frame(with_text=True)
         display.save_preview(img, args.png)
         print("\n".join(text + [f"jasnosc: {brightness}"]))
@@ -237,6 +308,8 @@ def main() -> int:
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     poller.start()
+    if weather_poller:
+        weather_poller.start()
     try:
         while not stop.is_set():
             img, text, brightness = next_frame(with_text=args.dry_run)
@@ -248,6 +321,8 @@ def main() -> int:
         pass
     finally:
         poller.stopped.set()
+        if weather_poller:
+            weather_poller.stopped.set()
         output.close()
     return 0
 

@@ -28,7 +28,9 @@ numer linii, skrócony kierunek, za ile minut. Odświeżanie co ~30 s.
 - Format zapytań NIE jest zweryfikowany. Najpierw sprawdź go curlem
   (wyszukiwanie przystanku, lista słupków, czasy odjazdów) i dopiero potem pisz kod.
 - Odpytuj nie częściej niż co 30 s. Obsłuż błędy sieci i API bez crashu
-  (pokaż ostatnie dane i mały wskaźnik błędu).
+  (pokaż ostatnie dane i mały wskaźnik błędu: czerwony zegar w nagłówku).
+- Pogoda: Open-Meteo (api.open-meteo.com), bez klucza, co 10 min, współrzędne Ogrodów
+  zaokrąglone do 2 miejsc. Tylko temperatura w °C + jedna ikonka (art.WEATHER_ICONS).
 
 ## Przystanki
 - Ogrody, tramwaje: GTFS stop_id 59 = słupek PEKA `OGDY42` (odjazdy z pętli), wszystkie linie
@@ -45,7 +47,8 @@ GTFS stop_code = kod słupka PEKA. Szukanie: `python3 peka.py bollards <nazwa>`.
   może nie przyjechać). Format i kolor ustawiane per przystanek w config.toml
 - Minuty w formacie "3 min", poniżej minuty migające "<1 min" (jak tablice na przystankach)
 - API daje odjazdy tylko ok. 30 min do przodu, to wystarcza
-- Nagłówek z aktualną godziną HH:MM:SS synchronizowaną z serwerem PEKA (getServerTime)
+- Nagłówek z aktualną godziną HH:MM:SS synchronizowaną z serwerem PEKA (getServerTime),
+  po lewej zamiast "OGRODY" ikonka pogody + temperatura (rano na zmianę z powitaniem co 5 s)
 - Tryby (godziny i jasności w [schedule] w config.toml):
   rano 4:00-9:00 przyciemnione, w nagłówku zamiast "OGRODY" mała ikonka + krótkie
   powitanie (losowane co 15 min); powitanie ma być małe, wszystkie wiersze odjazdów zostają.

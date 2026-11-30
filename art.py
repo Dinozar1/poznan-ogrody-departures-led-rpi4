@@ -98,6 +98,30 @@ BIG_ICONS = (
 )
 
 
+# --- weather icons (header, max 6 px tall) ----------------------------------------
+
+CLOUD = (200, 200, 215)
+DARK_CLOUD = (130, 130, 150)
+DROP = (60, 140, 255)
+FLAKE = (210, 235, 255)
+BOLT = (255, 220, 0)
+
+_SUN = {"Y": SUN_RAY, "O": SUN_CORE}
+WEATHER_ICONS = {
+    "clear": Sprite(("Y.Y.Y", ".OOO.", "YOOOY", ".OOO.", "Y.Y.Y"), _SUN),
+    "moon": Sprite(("..MM.", ".MM..", "MM...", "MM...", ".MM..", "..MM."), {"M": MOON}),
+    "partly": Sprite(("Y.Y....", ".OOO...", "YOOCC..", ".OCCCCC", ".CCCCCC"), {**_SUN, "C": CLOUD}),
+    "cloud": Sprite(("..CC...", ".CCCCC.", "CCCCCCC", "CCCCCCC", ".CCCCC."), {"C": CLOUD}),
+    "fog": Sprite(("CCCCCC.", ".......", ".CCCCCC", ".......", "CCCCCC."), {"C": DARK_CLOUD}),
+    "rain": Sprite(("..CC...", ".CCCCC.", "CCCCCCC", ".......", ".D.D.D.", "D.D.D.."),
+                   {"C": DARK_CLOUD, "D": DROP}),
+    "snow": Sprite(("..F..", "F.F.F", ".FFF.", "F.F.F", "..F.."), {"F": FLAKE}),
+    "storm": Sprite(("..CC...", ".CCCCC.", "CCCCCCC", "...B...", "..B....", ".B....."),
+                    {"C": DARK_CLOUD, "B": BOLT}),
+    "wind": Sprite(("CCCCC..", ".....C.", "CCCCCC.", "......C", "CCCC.C.", "....C.."), {"C": CLOUD}),
+}
+
+
 @dataclass(frozen=True)
 class MorningPick:
     greeting: str
