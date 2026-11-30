@@ -192,16 +192,37 @@ def render(frame: Frame, now: datetime, font: BdfFont, abbreviations: dict[str, 
     return img
 
 
+def _upcoming(section: Section, now: datetime) -> list[Departure]:
+    return sorted(
+        (d for d in section.departures or [] if d.departure >= now - DROP_AFTER),
+        key=lambda d: d.departure,
+    )[: section.rows]
+
+
+def render_text(frame: Frame, now: datetime, abbreviations: dict[str, str]) -> list[str]:
+    """Plain-text version of the board (dry-run log, copy-pasteable)."""
+    out = [f"{frame.title}  {now.astimezone(WARSAW):%H:%M:%S}" + ("  [BLAD POLACZENIA]" if frame.error else "")]
+    for section in frame.sections:
+        out.append("-" * 24)
+        if section.departures is None:
+            out.append("brak danych")
+            continue
+        upcoming = _upcoming(section, now)
+        if not upcoming:
+            out.append("brak odjazdow")
+        for dep in upcoming:
+            label, _ = when_label(dep, now)
+            out.append(f"{dep.line:>3} {short_direction(dep.direction, abbreviations):12} {label:>6}")
+    return out
+
+
 def _draw_section(img, y, section: Section, now, font, abbreviations, pitch, width) -> int:
     end_y = y + section.rows * pitch
     if section.departures is None:
         font.draw(img, 0, y, "brak danych", MUTED)
         return end_y
 
-    upcoming = sorted(
-        (d for d in section.departures if d.departure >= now - DROP_AFTER),
-        key=lambda d: d.departure,
-    )[: section.rows]
+    upcoming = _upcoming(section, now)
     if not upcoming:
         font.draw(img, 0, y, "brak odjazdow", MUTED)
         return end_y
@@ -231,7 +252,15 @@ class MatrixOutput:
     """The real LED panel. Must be created as root."""
 
     def __init__(self, cfg: dict):
-        from rgbmatrix import RGBMatrix, RGBMatrixOptions
+        try:
+            from rgbmatrix import RGBMatrix, RGBMatrixOptions
+        except ImportError as exc:
+            raise SystemExit(
+                f"Cannot import rgbmatrix in {sys.executable}: {exc}\n"
+                "The Python bindings of hzeller/rpi-rgb-led-matrix must be installed for\n"
+                "this interpreter (sudo runs the system python3, not a venv or ~/.local).\n"
+                "Use --dry-run to test without the matrix."
+            ) from exc
 
         options = RGBMatrixOptions()
         options.rows = cfg["rows"]
@@ -245,7 +274,7 @@ class MatrixOutput:
         self.matrix = RGBMatrix(options=options)
         self.canvas = self.matrix.CreateFrameCanvas()
 
-    def show(self, img: Image.Image) -> None:
+    def show(self, img: Image.Image, text: list[str] | None = None) -> None:
         self.canvas.SetImage(img)
         self.canvas = self.matrix.SwapOnVSync(self.canvas)
 
@@ -254,23 +283,41 @@ class MatrixOutput:
 
 
 class TerminalOutput:
-    """Dry-run: draws the image in a truecolor terminal, two pixels per cell."""
+    """Dry-run: draws the image in the terminal, two pixels per character.
+
+    Shapes come from the block characters alone, so the board is readable
+    even without colour support (and survives copy-paste); 24-bit colour is
+    added on top. The plain-text board is printed below.
+    """
+
+    BLOCKS = {(False, False): " ", (True, False): "▀", (False, True): "▄", (True, True): "█"}
 
     def __init__(self):
         self._started = False
 
-    def show(self, img: Image.Image) -> None:
+    def show(self, img: Image.Image, text: list[str] | None = None) -> None:
         px = img.load()
         w, h = img.size
         out = [] if self._started else ["\x1b[2J\x1b[?25l"]
         self._started = True
         out.append("\x1b[H")
         for y in range(0, h, 2):
+            color = None
             for x in range(w):
-                t = px[x, y]
-                b = px[x, y + 1] if y + 1 < h else (0, 0, 0)
-                out.append(f"\x1b[38;2;{t[0]};{t[1]};{t[2]}m\x1b[48;2;{b[0]};{b[1]};{b[2]}m▀")
-            out.append("\x1b[0m\n")
+                top = px[x, y]
+                bottom = px[x, y + 1] if y + 1 < h else (0, 0, 0)
+                lit_top, lit_bottom = top != (0, 0, 0), bottom != (0, 0, 0)
+                ch = self.BLOCKS[lit_top, lit_bottom]
+                if ch != " ":
+                    c = top if lit_top else bottom
+                    if c != color:
+                        out.append(f"\x1b[38;2;{c[0]};{c[1]};{c[2]}m")
+                        color = c
+                out.append(ch)
+            out.append("\x1b[0m\x1b[K\n")
+        for line in text or []:
+            out.append(f"{line}\x1b[K\n")
+        out.append("\x1b[J")
         sys.stdout.write("".join(out))
         sys.stdout.flush()
 

@@ -127,14 +127,18 @@ def main() -> int:
     clock = ServerClock(client)
     poller = Poller(client, clock, cfg["stops"], cfg["api"])
 
-    def frame_image():
+    def frame_image(with_text: bool = False):
         now = clock.now()
-        return display.render(build_frame(cfg, poller), now, font, abbreviations,
-                              size=(cfg["matrix"]["cols"], cfg["matrix"]["rows"]))
+        frame = build_frame(cfg, poller)
+        img = display.render(frame, now, font, abbreviations,
+                             size=(cfg["matrix"]["cols"], cfg["matrix"]["rows"]))
+        return img, (display.render_text(frame, now, abbreviations) if with_text else None)
 
     if args.png:
         poller.step()
-        display.save_preview(frame_image(), args.png)
+        img, text = frame_image(with_text=True)
+        display.save_preview(img, args.png)
+        print("\n".join(text))
         print(f"saved {args.png}")
         return 0
 
@@ -144,7 +148,7 @@ def main() -> int:
     poller.start()
     try:
         while not stop.is_set():
-            output.show(frame_image())
+            output.show(*frame_image(with_text=args.dry_run))
             # wake up right after the next full second of the PEKA clock
             stop.wait(1.0 - clock.timestamp() % 1.0 + 0.01)
     except KeyboardInterrupt:
