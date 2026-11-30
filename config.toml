@@ -1,0 +1,45 @@
+# Poznan departures LED board configuration.
+
+[api]
+poll_interval = 30     # seconds between departure polls (do not go below 30)
+timeout = 10           # HTTP timeout in seconds
+clock_resync = 600     # seconds between PEKA server clock syncs
+stale_after = 300      # seconds without a successful poll before data is dropped
+
+[matrix]
+rows = 64
+cols = 64
+hardware_mapping = "adafruit-hat"   # "adafruit-hat-pwm" with the GPIO4-GPIO18 mod
+gpio_slowdown = 4
+brightness = 40                     # 1-100, capped at 50 (power supply limit)
+
+[display]
+title = "OGRODY"
+font = "fonts/4x6.bdf"              # relative to this file's directory
+
+# Sections are drawn top to bottom. `code` is the PEKA bollard code
+# (= GTFS stop_code), find it with: python3 peka.py bollards <stop name>
+[[stops]]
+label = "tram"
+code = "OGDY42"          # Ogrody, tram loop departures (GTFS stop_id 59)
+lines = []               # empty = all lines
+rows = 5
+
+[[stops]]
+label = "bus 193"
+code = "OGDY06"          # Ogrody, buses towards Os. Sobieskiego (GTFS stop_id 622)
+lines = ["193"]
+rows = 2                 # API returns only ~30 min ahead, so 1-2 buses
+
+# Direction abbreviations (exact API direction -> text shown).
+# Directions not listed here are transliterated and cut to fit.
+[abbreviations]
+"Franowo" = "Franowo"
+"Miłostowo" = "Milost."
+"Starołęka PKM" = "Starol."
+"Głogowska/Hetmańska" = "Glogow."
+"Piątkowska" = "Piatk."
+"Os. Sobieskiego" = "Sobiesk"
+"Ogrody" = "Ogrody"
+"Junikowo" = "Junikowo"
+"Górczyn PKM" = "Gorczyn"
