@@ -27,16 +27,18 @@ numer linii, skrócony kierunek, za ile minut. Odświeżanie co ~30 s.
   (pokaż ostatnie dane i mały wskaźnik błędu).
 
 ## Przystanki
-<<nazwa przystanku 1, kierunki/linie>>
-<<nazwa przystanku 2, kierunki/linie>>
-Jeśli powyższe są puste lub niejasne, zapytaj mnie. Znajdź kody słupków
-przez API i pokaż mi je do potwierdzenia.
+- Ogrody, tramwaje: GTFS stop_id 59 = słupek PEKA `OGDY42` (odjazdy z pętli), wszystkie linie
+- Ogrody, autobusy: GTFS stop_id 622 = słupek PEKA `OGDY06` (kier. Os. Sobieskiego), tylko linia 193
+GTFS stop_code = kod słupka PEKA. Szukanie: `python3 peka.py bollards <nazwa>`.
 
 ## Wyświetlanie
 - 64x64 px: czcionka 4x6 lub 5x7, ok. 10 linii po 6 px
 - Układ: nagłówek przystanku + 3-4 odjazdy, np. `16 Piatk. 3'`
 - Bez polskich znaków (zamiana ą→a itd.), skracanie kierunków słownikiem w configu
+- Czas odjazdu jak na stronie PEKA VM: odjazd z rozkładu (realTime=false, np. tramwaj
+  jeszcze nie stoi na pętli) jako godzina HH:MM, odjazd na żywo jako minuty
 - Poniżej minuty pokaż "teraz" lub ">>"
+- Nagłówek z aktualną godziną HH:MM:SS synchronizowaną z serwerem PEKA (getServerTime)
 - Tryb bez sprzętu (--dry-run), który rysuje do terminala, żeby dało się
   testować bez matrycy
 
