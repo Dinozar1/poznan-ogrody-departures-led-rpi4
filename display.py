@@ -157,16 +157,16 @@ def when_label(dep: Departure, now: datetime) -> tuple[str, tuple[int, int, int]
     """Time column, following the official PEKA VM page.
 
     Timetable-only departures (e.g. a tram not yet at the loop) show the
-    scheduled clock time; real-time ones show minutes left, and below one
-    minute a blinking ">>".
+    scheduled clock time; real-time ones show "3 min", and below one minute
+    a blinking "<1 min", like the boards at the stops.
     """
     if not dep.realtime:
         return dep.departure.astimezone(WARSAW).strftime("%H:%M"), SCHEDULED
     minutes = dep.minutes_left(now)
     if minutes > 0:
-        return f"{minutes}'", LIVE
+        return f"{minutes} min", LIVE
     blink_on = int(now.timestamp()) % 2 == 0
-    return (">>" if blink_on else ""), LIVE
+    return ("<1 min" if blink_on else ""), LIVE
 
 
 # --- rendering ---------------------------------------------------------------
@@ -210,8 +210,8 @@ def _draw_section(img, y, section: Section, now, font, abbreviations, pitch, wid
     dir_x = line_w + COL_GAP
     for dep in upcoming:
         label, color = when_label(dep, now)
-        # keep at least room for a two-digit minutes label (and the blink gap)
-        time_x = width - max(font.width(label), font.width("00'"))
+        # keep room for the widest minutes label so the blink does not move text
+        time_x = width - max(font.width(label), font.width("00 min"))
         font.draw(img, line_w - font.width(dep.line), y, dep.line, LINE)
         direction = font.fit(short_direction(dep.direction, abbreviations), time_x - COL_GAP - dir_x)
         font.draw(img, dir_x, y, direction, DIRECTION)

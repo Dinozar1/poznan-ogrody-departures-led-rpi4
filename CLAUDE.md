@@ -10,7 +10,7 @@ numer linii, skrócony kierunek, za ile minut. Odświeżanie co ~30 s.
 ## Sprzęt (już kupiony i podłączony)
 - Raspberry Pi 4 Model B, Raspberry Pi OS Lite 64-bit, Python 3
 - Adafruit RGB Matrix Bonnet, zworka E→8 przylutowana (panel 64x64)
-- Mod PWM (GPIO4↔GPIO18): <<TAK / NIE>>
+- Mod PWM (GPIO4↔GPIO18): NIE (opcjonalny, zrobić jeśli obraz migocze)
 - Panel HUB75 P3, 64x64 px (kwadrat 192x192 mm), 1/32 scan, wejście 5V 4A
 - Biblioteka: hzeller/rpi-rgb-led-matrix (bindingi Pythona, zbudowane ze źródeł)
 - Opcje startowe: rows=64, cols=64, hardware_mapping=adafruit-hat
@@ -33,11 +33,12 @@ GTFS stop_code = kod słupka PEKA. Szukanie: `python3 peka.py bollards <nazwa>`.
 
 ## Wyświetlanie
 - 64x64 px: czcionka 4x6 lub 5x7, ok. 10 linii po 6 px
-- Układ: nagłówek przystanku + 3-4 odjazdy, np. `16 Piatk. 3'`
+- Układ: nagłówek przystanku + 3-4 odjazdy, np. `16 Piatk. 3 min`
 - Bez polskich znaków (zamiana ą→a itd.), skracanie kierunków słownikiem w configu
 - Czas odjazdu jak na stronie PEKA VM: odjazd z rozkładu (realTime=false, np. tramwaj
   jeszcze nie stoi na pętli) jako godzina HH:MM, odjazd na żywo jako minuty
-- Poniżej minuty pokaż "teraz" lub ">>"
+- Minuty w formacie "3 min", poniżej minuty migające "<1 min" (jak tablice na przystankach)
+- API daje odjazdy tylko ok. 30 min do przodu, to wystarcza
 - Nagłówek z aktualną godziną HH:MM:SS synchronizowaną z serwerem PEKA (getServerTime)
 - Tryb bez sprzętu (--dry-run), który rysuje do terminala, żeby dało się
   testować bez matrycy
