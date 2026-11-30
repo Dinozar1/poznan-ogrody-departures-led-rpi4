@@ -8,6 +8,9 @@ Verified behaviour (2026-11):
 - Success responses look like {"success": ...}, failures like
   {"failure": "brak"}, unknown methods return {}. HTTP status is always 200.
 - getTimes "departure" carries a "Z" suffix but is Warsaw local time.
+  "realTime": false means a timetable estimate (the official page then shows
+  the clock time), true means a live prediction (shown as minutes).
+- getServerTime returns true UTC epoch milliseconds.
 - Naming trap: getBollardsByStopPoint returns each bollard with `symbol` and
   `tag`. getTimes expects the bollard's `tag` value under the key "symbol"
   (and echoes the two fields swapped). In this module that value is called
@@ -17,6 +20,7 @@ CLI:
     python3 peka.py search <pattern>     find stops (case-insensitive substring)
     python3 peka.py bollards <stop>      list bollards (codes) of a stop
     python3 peka.py times <code>         upcoming departures from a bollard
+    python3 peka.py clock                PEKA server time vs. system clock
 """
 
 from __future__ import annotations
@@ -66,9 +70,11 @@ class Departure:
     realtime: bool  # False = timetable estimate only
     on_stop: bool  # vehicle is currently at the stop
 
-    def minutes_left(self, now: datetime | None = None) -> int:
-        """Minutes until departure, recomputed so cached data stays accurate."""
-        now = now or datetime.now(timezone.utc)
+    def minutes_left(self, now: datetime) -> int:
+        """Whole minutes until departure (same rounding as the server), never negative.
+
+        Recomputed from `now` so data cached between polls keeps counting down.
+        """
         return max(0, int((self.departure - now).total_seconds() // 60))
 
 
@@ -116,6 +122,10 @@ class PekaClient:
             bollards.append(Bollard(code=b["tag"], symbol=b["symbol"], name=b["name"], routes=routes))
         return bollards
 
+    def get_server_time(self) -> float:
+        """PEKA server clock as Unix time in seconds (true UTC, unlike departures)."""
+        return int(self._call("getServerTime", {})) / 1000
+
     def get_departures(self, code: str) -> list[Departure]:
         result = self._call("getTimes", {"symbol": code})
         return [
@@ -129,6 +139,49 @@ class PekaClient:
             )
             for t in result.get("times", [])
         ]
+
+
+class ServerClock:
+    """Wall clock that follows the PEKA server (method getServerTime).
+
+    The server time is anchored to time.monotonic(), so jumps of the system
+    clock (a Pi has no RTC and NTP may step it after boot) do not affect it.
+    Before the first successful sync it falls back to the system clock.
+    """
+
+    def __init__(self, client: PekaClient, samples: int = 3):
+        self.client = client
+        self.samples = samples
+        self._server_ref: float | None = None
+        self._mono_ref = 0.0
+
+    @property
+    def synced(self) -> bool:
+        return self._server_ref is not None
+
+    def sync(self) -> float:
+        """Take a few samples, keep the one with the shortest round trip.
+
+        Returns the measured offset (server - system clock) in seconds.
+        Raises PekaError; the previous sync stays in effect in that case.
+        """
+        best = None
+        for _ in range(self.samples):
+            m0 = time.monotonic()
+            server = self.client.get_server_time()
+            m1 = time.monotonic()
+            if best is None or m1 - m0 < best[0]:
+                best = (m1 - m0, server, (m0 + m1) / 2)
+        _, self._server_ref, self._mono_ref = best
+        return self.timestamp() - time.time()
+
+    def timestamp(self) -> float:
+        if self._server_ref is None:
+            return time.time()
+        return self._server_ref + (time.monotonic() - self._mono_ref)
+
+    def now(self) -> datetime:
+        return datetime.fromtimestamp(self.timestamp(), timezone.utc)
 
 
 def _parse_departure(value: str) -> datetime:
@@ -192,9 +245,17 @@ def _cmd_times(client: PekaClient, args) -> int:
         return 1
     now = datetime.now(timezone.utc)
     for d in deps:
-        local = d.departure.astimezone().strftime("%H:%M")
+        local = d.departure.astimezone(WARSAW).strftime("%H:%M")
         flags = ("RT" if d.realtime else "  ") + (" @STOP" if d.on_stop else "")
         print(f"{d.line:>4}  {d.direction:28} {d.minutes_left(now):>3} min  {local}  {flags}")
+    return 0
+
+
+def _cmd_clock(client: PekaClient, args) -> int:
+    clock = ServerClock(client)
+    offset = clock.sync()
+    local = clock.now().astimezone(WARSAW).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+    print(f"PEKA time {local}  (server - system clock: {offset * 1000:+.0f} ms)")
     return 0
 
 
@@ -207,10 +268,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("stop")
     p = sub.add_parser("times", help="show departures for a bollard code")
     p.add_argument("code")
+    sub.add_parser("clock", help="show PEKA server time and local clock offset")
     args = parser.parse_args(argv)
 
     client = PekaClient()
-    handler = {"search": _cmd_search, "bollards": _cmd_bollards, "times": _cmd_times}[args.cmd]
+    handler = {
+        "search": _cmd_search,
+        "bollards": _cmd_bollards,
+        "times": _cmd_times,
+        "clock": _cmd_clock,
+    }[args.cmd]
     try:
         return handler(client, args)
     except PekaError as exc:
