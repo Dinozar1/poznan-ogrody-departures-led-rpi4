@@ -17,6 +17,7 @@ import tomllib
 from datetime import datetime, time as dtime, timedelta
 from pathlib import Path
 
+import art
 import display
 from peka import WARSAW, Departure, PekaClient, PekaError, ServerClock
 
@@ -103,6 +104,7 @@ SCHEDULE_DEFAULTS = {
     "morning_brightness": 20,
     "night_brightness": 10,
     "morning_text": "dzien dobry",
+    "morning_greetings": ["Hej!", "Hejka", "Czesc", "Siema", "Witaj", "Halo!"],
     "night_text": "dobranoc",
 }
 # outside the day period, the clock screen replaces the board when nothing
@@ -159,21 +161,24 @@ def build_frame(cfg: dict, poller: Poller, now: datetime) -> tuple[display.Frame
     frame = display.Frame(title=cfg["display"]["title"], sections=sections, error=error)
 
     sched = cfg["schedule"]
-    period = period_at(now.astimezone(WARSAW).time(), sched)
+    local = now.astimezone(WARSAW)
+    period = period_at(local.time(), sched)
     if period == "day":
         return frame, cfg["matrix"]["brightness"]
 
-    frame.scene = period
     if period == "morning":
+        # small greeting + icon in the header instead of the title, so all
+        # departure rows stay; both change randomly every 15 minutes
+        pick = art.morning_pick(local, sched["morning_greetings"])
+        frame.title, frame.title_icon, frame.title_color = pick.greeting, pick.icon, display.GREETING_MORNING
         frame.greeting, frame.greeting_color = sched["morning_text"], display.GREETING_MORNING
+        frame.big_icons = pick.big_icons
     else:
         frame.greeting, frame.greeting_color = sched["night_text"], display.GREETING_NIGHT
-    # nothing coming soon (before the first / after the last run): clock screen.
-    # At night with a late departure still due the board stays, without greeting.
+        frame.night_scene = art.night_scene(art.night_of(local))
+    # nothing coming soon (before the first / after the last run): clock screen
     if not display.departures_within(sections, now, CLOCK_SCREEN_LOOKAHEAD):
         frame.clock_screen = True
-    elif period == "night":
-        frame.greeting = None
     return frame, sched[f"{period}_brightness"]
 
 

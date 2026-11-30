@@ -149,10 +149,13 @@ class Frame:
     title: str
     sections: list[Section]
     error: bool  # last poll failed; data shown may be old
+    title_color: tuple[int, int, int] = TITLE
+    title_icon: art.Sprite | None = None  # small icon left of the title
     clock_screen: bool = False  # big clock + greeting instead of the board
-    greeting: str | None = None  # under the big clock, or the board's last row
+    greeting: str | None = None  # text under the big clock
     greeting_color: tuple[int, int, int] = GREETING_MORNING
-    scene: str | None = None  # "morning" / "night": decorations from art.py
+    big_icons: tuple[art.Sprite, ...] = ()  # above the big clock (morning)
+    night_scene: str | None = None  # art.NIGHT_SCENES name around the big clock
 
 
 @dataclass
@@ -210,10 +213,16 @@ def render(frame: Frame, now: datetime, fonts: Fonts, abbreviations: dict[str, s
     font = fonts.board
     pitch = font.height + ROW_GAP
 
-    # header: title left, PEKA clock right
+    # header: [icon] title left, PEKA clock right
     clock = now.astimezone(WARSAW).strftime("%H:%M:%S")
-    font.draw(img, 0, 0, frame.title, TITLE_ERROR if frame.error else TITLE)
-    font.draw(img, width - font.width(clock), 0, clock, CLOCK)
+    clock_x = width - font.width(clock)
+    x = 0
+    if frame.title_icon:
+        frame.title_icon.draw(img, 0, 0)
+        x = frame.title_icon.width + 2
+    title = font.fit(plain(frame.title), clock_x - 2 - x)
+    font.draw(img, x, 0, title, TITLE_ERROR if frame.error else frame.title_color)
+    font.draw(img, clock_x, 0, clock, CLOCK)
     y = pitch
 
     rows = board_rows(frame, font, height)
@@ -221,46 +230,27 @@ def render(frame: Frame, now: datetime, fonts: Fonts, abbreviations: dict[str, s
         _hline(img, y, SEPARATOR)
         y += 2
         y = _draw_section(img, y, section, n, now, font, abbreviations, pitch, width)
-
-    if frame.greeting:
-        text = plain(frame.greeting)
-        text_w = font.width(text)
-        x = (width - text_w) // 2
-        y = height - font.height
-        font.draw(img, x, y, text, frame.greeting_color)
-        if frame.scene == "morning":
-            # one icon on each side, vertically centred on the text
-            left, right = art.morning_icons(_local_day(now))
-            mid = y + font.ascent // 2
-            left.draw(img, x - 2 - left.width, min(mid - left.height // 2, height - left.height))
-            right.draw(img, x + text_w + 1, min(mid - right.height // 2, height - right.height))
     return img
-
-
-def _local_day(now: datetime, shift_hours: int = 0):
-    return (now.astimezone(WARSAW) - timedelta(hours=shift_hours)).date()
 
 
 def _render_clock_screen(frame: Frame, now: datetime, fonts: Fonts, size) -> Image.Image:
     """Night / early morning: big HH:MM, a greeting and a bit of pixel art."""
     img = Image.new("RGB", size)
     width, height = size
-    clock = now.astimezone(WARSAW).strftime("%H:%M")
+    local = now.astimezone(WARSAW)
     text = plain(frame.greeting or "")
     gap = 5
     top = (height - (fonts.big.height + gap + fonts.text.height)) // 2
-    clock_box = _draw_centered(img, fonts.big, top, clock, BIG_CLOCK)
+    clock_box = _draw_centered(img, fonts.big, top, local.strftime("%H:%M"), BIG_CLOCK)
     text_box = _draw_centered(img, fonts.text, top + fonts.big.height + gap, text, frame.greeting_color)
 
-    if frame.scene == "night":
-        # the "night" lasts from noon to noon, so the sky does not change at midnight
-        moon = art.draw_moon(img, width - 9, 8, 6)
-        art.draw_stars(img, _local_day(now, 12), int(now.timestamp()), [clock_box, text_box, moon])
-    elif frame.scene == "morning":
-        icons = art.morning_icons(_local_day(now))
+    if frame.night_scene in art.NIGHT_SCENES:
+        scene = art.NIGHT_SCENES[frame.night_scene]
+        scene(img, art.night_of(local), int(now.timestamp()), [clock_box, text_box])
+    if frame.big_icons:
         gap_x = 8
-        x = (width - sum(i.width for i in icons) - gap_x) // 2
-        for icon in icons:
+        x = (width - sum(i.width for i in frame.big_icons) - gap_x * (len(frame.big_icons) - 1)) // 2
+        for icon in frame.big_icons:
             icon.draw(img, x, top - 5 - icon.height)
             x += icon.width + gap_x
 
@@ -278,10 +268,9 @@ def _draw_centered(img: Image.Image, font: BdfFont, y: int, text: str, color) ->
 
 
 def board_rows(frame: Frame, font: BdfFont, height: int) -> list[int]:
-    """Rows each section gets; a greeting takes the last row of the board."""
+    """Rows each section gets below the header (shrunk if they do not fit)."""
     pitch = font.height + ROW_GAP
-    bottom = height - (font.height if frame.greeting else 0)
-    return _fit_rows([s.rows for s in frame.sections], bottom - pitch, pitch)
+    return _fit_rows([s.rows for s in frame.sections], height - pitch, pitch)
 
 
 def _fit_rows(rows: list[int], available: int, pitch: int) -> list[int]:
@@ -303,10 +292,9 @@ def render_text(frame: Frame, now: datetime, fonts: Fonts, abbreviations: dict[s
                 size: tuple[int, int] = (64, 64)) -> list[str]:
     """Plain-text version of the board (dry-run log, copy-pasteable)."""
     if frame.clock_screen:
-        return [f"[duzy zegar] {now.astimezone(WARSAW):%H:%M}", plain(frame.greeting or "")]
-    out = [f"{frame.title}  {now.astimezone(WARSAW):%H:%M:%S}" + ("  [BLAD POLACZENIA]" if frame.error else "")]
-    if frame.greeting:
-        out.append(f"({plain(frame.greeting)})")
+        scene = f"  [scena: {frame.night_scene}]" if frame.night_scene else ""
+        return [f"[duzy zegar] {now.astimezone(WARSAW):%H:%M}{scene}", plain(frame.greeting or "")]
+    out = [f"{plain(frame.title)}  {now.astimezone(WARSAW):%H:%M:%S}" + ("  [BLAD POLACZENIA]" if frame.error else "")]
     for section, rows in zip(frame.sections, board_rows(frame, fonts.board, size[1])):
         out.append("-" * 24)
         if section.departures is None:
