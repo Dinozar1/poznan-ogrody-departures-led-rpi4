@@ -26,6 +26,9 @@ DIRECTION = (170, 170, 170)
 LIVE = (0, 220, 80)  # real-time prediction
 SCHEDULED = (90, 150, 255)  # default for timetable-only departures
 MUTED = (90, 90, 90)
+BIG_CLOCK = (255, 140, 0)
+GREETING_MORNING = (255, 200, 60)
+GREETING_NIGHT = (120, 90, 220)
 
 ROW_GAP = 1  # blank pixel rows between text rows
 COL_GAP = 2  # pixels between line / direction / time columns
@@ -145,6 +148,25 @@ class Frame:
     title: str
     sections: list[Section]
     error: bool  # last poll failed; data shown may be old
+    clock_screen: bool = False  # big clock + greeting instead of the board
+    greeting: str | None = None  # under the big clock, or the board's last row
+    greeting_color: tuple[int, int, int] = GREETING_MORNING
+
+
+@dataclass
+class Fonts:
+    board: BdfFont  # departures and header
+    big: BdfFont  # clock on the clock screen
+    text: BdfFont  # greeting on the clock screen
+
+
+def departures_within(sections: list[Section], now: datetime, within: timedelta) -> bool:
+    """True if any section has a departure due between now and now + within."""
+    return any(
+        now - DROP_AFTER <= d.departure <= now + within
+        for s in sections
+        for d in s.departures or []
+    )
 
 
 def plain(text: str) -> str:
@@ -176,10 +198,14 @@ def when_label(dep: Departure, now: datetime, section: Section) -> tuple[str, tu
 
 # --- rendering ---------------------------------------------------------------
 
-def render(frame: Frame, now: datetime, font: BdfFont, abbreviations: dict[str, str],
+def render(frame: Frame, now: datetime, fonts: Fonts, abbreviations: dict[str, str],
            size: tuple[int, int] = (64, 64)) -> Image.Image:
+    if frame.clock_screen:
+        return _render_clock_screen(frame, now, fonts, size)
+
     img = Image.new("RGB", size)
     width, height = size
+    font = fonts.board
     pitch = font.height + ROW_GAP
 
     # header: title left, PEKA clock right
@@ -188,31 +214,70 @@ def render(frame: Frame, now: datetime, font: BdfFont, abbreviations: dict[str, 
     font.draw(img, width - font.width(clock), 0, clock, CLOCK)
     y = pitch
 
-    for section in frame.sections:
+    rows = board_rows(frame, font, height)
+    for section, n in zip(frame.sections, rows):
         _hline(img, y, SEPARATOR)
         y += 2
-        y = _draw_section(img, y, section, now, font, abbreviations, pitch, width)
-        if y > height:
-            print(f"warning: layout overflows {height}px (y={y})", file=sys.stderr)
+        y = _draw_section(img, y, section, n, now, font, abbreviations, pitch, width)
+
+    if frame.greeting:
+        text = plain(frame.greeting)
+        font.draw(img, (width - font.width(text)) // 2, height - font.height, text, frame.greeting_color)
     return img
 
 
-def _upcoming(section: Section, now: datetime) -> list[Departure]:
+def _render_clock_screen(frame: Frame, now: datetime, fonts: Fonts, size) -> Image.Image:
+    """Night / early morning: big HH:MM and a greeting, nothing else."""
+    img = Image.new("RGB", size)
+    width, height = size
+    clock = now.astimezone(WARSAW).strftime("%H:%M")
+    text = plain(frame.greeting or "")
+    gap = 5
+    top = (height - (fonts.big.height + gap + fonts.text.height)) // 2
+    fonts.big.draw(img, (width - fonts.big.width(clock)) // 2, top, clock, BIG_CLOCK)
+    y = top + fonts.big.height + gap
+    fonts.text.draw(img, (width - fonts.text.width(text)) // 2, y, text, frame.greeting_color)
+    if frame.error:
+        img.putpixel((width - 1, height - 1), TITLE_ERROR)
+    return img
+
+
+def board_rows(frame: Frame, font: BdfFont, height: int) -> list[int]:
+    """Rows each section gets; a greeting takes the last row of the board."""
+    pitch = font.height + ROW_GAP
+    bottom = height - (font.height if frame.greeting else 0)
+    return _fit_rows([s.rows for s in frame.sections], bottom - pitch, pitch)
+
+
+def _fit_rows(rows: list[int], available: int, pitch: int) -> list[int]:
+    """Shrink the largest sections until all fit (each costs 2px + rows*pitch)."""
+    rows = list(rows)
+    while sum(2 + n * pitch for n in rows) > available and max(rows) > 1:
+        rows[rows.index(max(rows))] -= 1
+    return rows
+
+
+def _upcoming(section: Section, now: datetime, limit: int | None = None) -> list[Departure]:
     return sorted(
         (d for d in section.departures or [] if d.departure >= now - DROP_AFTER),
         key=lambda d: d.departure,
-    )[: section.rows]
+    )[: limit or section.rows]
 
 
-def render_text(frame: Frame, now: datetime, abbreviations: dict[str, str]) -> list[str]:
+def render_text(frame: Frame, now: datetime, fonts: Fonts, abbreviations: dict[str, str],
+                size: tuple[int, int] = (64, 64)) -> list[str]:
     """Plain-text version of the board (dry-run log, copy-pasteable)."""
+    if frame.clock_screen:
+        return [f"[duzy zegar] {now.astimezone(WARSAW):%H:%M}", plain(frame.greeting or "")]
     out = [f"{frame.title}  {now.astimezone(WARSAW):%H:%M:%S}" + ("  [BLAD POLACZENIA]" if frame.error else "")]
-    for section in frame.sections:
+    if frame.greeting:
+        out.append(f"({plain(frame.greeting)})")
+    for section, rows in zip(frame.sections, board_rows(frame, fonts.board, size[1])):
         out.append("-" * 24)
         if section.departures is None:
             out.append("brak danych")
             continue
-        upcoming = _upcoming(section, now)
+        upcoming = _upcoming(section, now, rows)
         if not upcoming:
             out.append("brak odjazdow")
         for dep in upcoming:
@@ -222,13 +287,13 @@ def render_text(frame: Frame, now: datetime, abbreviations: dict[str, str]) -> l
     return out
 
 
-def _draw_section(img, y, section: Section, now, font, abbreviations, pitch, width) -> int:
-    end_y = y + section.rows * pitch
+def _draw_section(img, y, section: Section, rows: int, now, font, abbreviations, pitch, width) -> int:
+    end_y = y + rows * pitch
     if section.departures is None:
         font.draw(img, 0, y, "brak danych", MUTED)
         return end_y
 
-    upcoming = _upcoming(section, now)
+    upcoming = _upcoming(section, now, rows)
     if not upcoming:
         font.draw(img, 0, y, "brak odjazdow", MUTED)
         return end_y
@@ -254,6 +319,13 @@ def _hline(img: Image.Image, y: int, color) -> None:
 
 # --- outputs -----------------------------------------------------------------
 
+MAX_BRIGHTNESS = 50  # power supply limit
+
+
+def clamp_brightness(level) -> int:
+    return max(1, min(int(level), MAX_BRIGHTNESS))
+
+
 class MatrixOutput:
     """The real LED panel. Must be created as root."""
 
@@ -275,14 +347,20 @@ class MatrixOutput:
         options.cols = cfg["cols"]
         options.hardware_mapping = cfg["hardware_mapping"]
         options.gpio_slowdown = cfg["gpio_slowdown"]
-        options.brightness = max(1, min(int(cfg["brightness"]), 50))
+        self.brightness = clamp_brightness(cfg["brightness"])
+        options.brightness = self.brightness
         # Stay root: after the default drop to 'daemon' files under the
         # user's home (fonts, config) may become unreadable.
         options.drop_privileges = False
         self.matrix = RGBMatrix(options=options)
         self.canvas = self.matrix.CreateFrameCanvas()
 
+    def set_brightness(self, level: int) -> None:
+        self.brightness = clamp_brightness(level)
+
     def show(self, img: Image.Image, text: list[str] | None = None) -> None:
+        # brightness is applied when pixels are written, per canvas
+        self.canvas.brightness = self.brightness
         self.canvas.SetImage(img)
         self.canvas = self.matrix.SwapOnVSync(self.canvas)
 
@@ -302,8 +380,14 @@ class TerminalOutput:
 
     def __init__(self):
         self._started = False
+        self.brightness = None
+
+    def set_brightness(self, level: int) -> None:
+        self.brightness = clamp_brightness(level)
 
     def show(self, img: Image.Image, text: list[str] | None = None) -> None:
+        if self.brightness is not None:
+            text = (text or []) + [f"jasnosc: {self.brightness}"]
         px = img.load()
         w, h = img.size
         out = [] if self._started else ["\x1b[2J\x1b[?25l"]

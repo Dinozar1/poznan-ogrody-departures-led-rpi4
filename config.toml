@@ -15,7 +15,23 @@ brightness = 40                     # 1-100, capped at 50 (power supply limit)
 
 [display]
 title = "OGRODY"
-font = "fonts/4x6.bdf"              # relative to this file's directory
+font = "fonts/4x6.bdf"              # board text; paths relative to this file
+big_font = "fonts/9x18B.bdf"        # big clock on the night / morning screen
+text_font = "fonts/5x7.bdf"         # greeting under the big clock
+
+# Times are Europe/Warsaw.
+# morning (morning_start-day_start): dimmer board with morning_text at the bottom
+# night (night_start-morning_start): dimmer
+# Outside the day, when nothing departs within the next hour, the board is
+# replaced by a big clock and the greeting (night_text / morning_text).
+[schedule]
+morning_start = "04:00"
+day_start = "09:00"
+night_start = "23:30"
+morning_brightness = 20             # day brightness is [matrix] brightness
+night_brightness = 10
+morning_text = "dzien dobry"
+night_text = "dobranoc"
 
 # Sections are drawn top to bottom. `code` is the PEKA bollard code
 # (= GTFS stop_code), find it with: python3 peka.py bollards <stop name>

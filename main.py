@@ -3,6 +3,7 @@
     sudo .venv/bin/python main.py      run on the LED matrix (rgbmatrix lives in .venv)
     python3 main.py --dry-run          draw in the terminal instead
     python3 main.py --png board.png    fetch once, save an enlarged preview, exit
+    python3 main.py --dry-run --time 23:45   preview the night screen
 """
 
 from __future__ import annotations
@@ -13,10 +14,11 @@ import signal
 import threading
 import time
 import tomllib
+from datetime import datetime, time as dtime, timedelta
 from pathlib import Path
 
 import display
-from peka import Departure, PekaClient, PekaError, ServerClock
+from peka import WARSAW, Departure, PekaClient, PekaError, ServerClock
 
 log = logging.getLogger("departures")
 MIN_POLL_INTERVAL = 30
@@ -94,11 +96,33 @@ class Poller(threading.Thread):
             return data, self._error
 
 
+SCHEDULE_DEFAULTS = {
+    "morning_start": "04:00",
+    "day_start": "09:00",
+    "night_start": "23:30",
+    "morning_brightness": 20,
+    "night_brightness": 10,
+    "morning_text": "dzien dobry",
+    "night_text": "dobranoc",
+}
+# outside the day period, the clock screen replaces the board when nothing
+# departs within this time
+CLOCK_SCREEN_LOOKAHEAD = timedelta(minutes=60)
+
+
 def load_config(path: Path) -> dict:
     with path.open("rb") as f:
         cfg = tomllib.load(f)
-    font = Path(cfg["display"]["font"])
-    cfg["display"]["font"] = font if font.is_absolute() else path.parent / font
+    for key in ("font", "big_font", "text_font"):
+        font = Path(cfg["display"][key])
+        cfg["display"][key] = font if font.is_absolute() else path.parent / font
+    sched = {**SCHEDULE_DEFAULTS, **cfg.get("schedule", {})}
+    for key in ("morning_start", "day_start", "night_start"):
+        try:
+            sched[key] = datetime.strptime(sched[key], "%H:%M").time()
+        except ValueError:
+            raise SystemExit(f"{path}: schedule.{key} must look like HH:MM") from None
+    cfg["schedule"] = sched
     for stop in cfg["stops"]:
         fmt = stop.setdefault("scheduled_format", "min")
         if fmt not in ("min", "clock"):
@@ -107,7 +131,21 @@ def load_config(path: Path) -> dict:
     return cfg
 
 
-def build_frame(cfg: dict, poller: Poller) -> display.Frame:
+def _in_window(t: dtime, start: dtime, end: dtime) -> bool:
+    return start <= t < end if start <= end else (t >= start or t < end)
+
+
+def period_at(t: dtime, sched: dict) -> str:
+    """'morning', 'night' or 'day' for a Warsaw wall-clock time."""
+    if _in_window(t, sched["morning_start"], sched["day_start"]):
+        return "morning"
+    if _in_window(t, sched["night_start"], sched["morning_start"]):
+        return "night"
+    return "day"
+
+
+def build_frame(cfg: dict, poller: Poller, now: datetime) -> tuple[display.Frame, int]:
+    """The frame to draw at `now` and the brightness to draw it with."""
     data, error = poller.snapshot()
     sections = [
         display.Section(
@@ -118,7 +156,24 @@ def build_frame(cfg: dict, poller: Poller) -> display.Frame:
         )
         for s, d in zip(cfg["stops"], data)
     ]
-    return display.Frame(title=cfg["display"]["title"], sections=sections, error=error)
+    frame = display.Frame(title=cfg["display"]["title"], sections=sections, error=error)
+
+    sched = cfg["schedule"]
+    period = period_at(now.astimezone(WARSAW).time(), sched)
+    if period == "day":
+        return frame, cfg["matrix"]["brightness"]
+
+    if period == "morning":
+        frame.greeting, frame.greeting_color = sched["morning_text"], display.GREETING_MORNING
+    else:
+        frame.greeting, frame.greeting_color = sched["night_text"], display.GREETING_NIGHT
+    # nothing coming soon (before the first / after the last run): clock screen.
+    # At night with a late departure still due the board stays, without greeting.
+    if not display.departures_within(sections, now, CLOCK_SCREEN_LOOKAHEAD):
+        frame.clock_screen = True
+    elif period == "night":
+        frame.greeting = None
+    return frame, sched[f"{period}_brightness"]
 
 
 def main() -> int:
@@ -126,6 +181,8 @@ def main() -> int:
     parser.add_argument("--config", type=Path, default=Path(__file__).with_name("config.toml"))
     parser.add_argument("--dry-run", action="store_true", help="draw in the terminal, no matrix")
     parser.add_argument("--png", type=Path, help="fetch once, save a preview PNG and exit")
+    parser.add_argument("--time", metavar="HH:MM",
+                        help="pretend the clock shows this time (to preview night/morning mode)")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
 
@@ -134,24 +191,35 @@ def main() -> int:
         format="%(asctime)s %(levelname)s %(message)s",
     )
     cfg = load_config(args.config)
-    font = display.BdfFont(cfg["display"]["font"])
+    fonts = display.Fonts(
+        board=display.BdfFont(cfg["display"]["font"]),
+        big=display.BdfFont(cfg["display"]["big_font"]),
+        text=display.BdfFont(cfg["display"]["text_font"]),
+    )
     abbreviations = cfg.get("abbreviations", {})
     client = PekaClient(timeout=cfg["api"]["timeout"])
     clock = ServerClock(client)
     poller = Poller(client, clock, cfg["stops"], cfg["api"])
 
-    def frame_image(with_text: bool = False):
-        now = clock.now()
-        frame = build_frame(cfg, poller)
-        img = display.render(frame, now, font, abbreviations,
-                             size=(cfg["matrix"]["cols"], cfg["matrix"]["rows"]))
-        return img, (display.render_text(frame, now, abbreviations) if with_text else None)
+    shift = timedelta(0)
+    if args.time:
+        target = datetime.strptime(args.time, "%H:%M").time()
+        real = clock.now().astimezone(WARSAW)
+        shift = datetime.combine(real.date(), target, WARSAW) - real
+
+    def next_frame(with_text: bool = False):
+        now = clock.now() + shift
+        frame, brightness = build_frame(cfg, poller, now)
+        size = (cfg["matrix"]["cols"], cfg["matrix"]["rows"])
+        img = display.render(frame, now, fonts, abbreviations, size)
+        text = display.render_text(frame, now, fonts, abbreviations, size) if with_text else None
+        return img, text, brightness
 
     if args.png:
         poller.step()
-        img, text = frame_image(with_text=True)
+        img, text, brightness = next_frame(with_text=True)
         display.save_preview(img, args.png)
-        print("\n".join(text))
+        print("\n".join(text + [f"jasnosc: {brightness}"]))
         print(f"saved {args.png}")
         return 0
 
@@ -161,7 +229,9 @@ def main() -> int:
     poller.start()
     try:
         while not stop.is_set():
-            output.show(*frame_image(with_text=args.dry_run))
+            img, text, brightness = next_frame(with_text=args.dry_run)
+            output.set_brightness(brightness)
+            output.show(img, text)
             # wake up right after the next full second of the PEKA clock
             stop.wait(1.0 - clock.timestamp() % 1.0 + 0.01)
     except KeyboardInterrupt:
