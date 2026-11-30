@@ -46,6 +46,11 @@ GTFS stop_code = kod słupka PEKA. Szukanie: `python3 peka.py bollards <nazwa>`.
 - Minuty w formacie "3 min", poniżej minuty migające "<1 min" (jak tablice na przystankach)
 - API daje odjazdy tylko ok. 30 min do przodu, to wystarcza
 - Nagłówek z aktualną godziną HH:MM:SS synchronizowaną z serwerem PEKA (getServerTime)
+- Tryby (godziny i jasności w [schedule] w config.toml):
+  rano 4:00-9:00 przyciemnione + "dzien dobry" z 2 losowymi ikonkami dnia (art.py),
+  noc 23:30-4:00 przyciemnione; gdy w ciągu godziny nic nie odjeżdża (poza dniem):
+  duży zegar + powitanie, w nocy księżyc i mrugające gwiazdy losowane co noc
+- `--time HH:MM` udaje podaną godzinę (podgląd trybów)
 - Tryb bez sprzętu (--dry-run), który rysuje do terminala, żeby dało się
   testować bez matrycy
 

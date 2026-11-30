@@ -14,6 +14,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
+import art
 from peka import WARSAW, Departure
 
 # --- colours (keep large bright areas out: power supply limit) -------------
@@ -151,6 +152,7 @@ class Frame:
     clock_screen: bool = False  # big clock + greeting instead of the board
     greeting: str | None = None  # under the big clock, or the board's last row
     greeting_color: tuple[int, int, int] = GREETING_MORNING
+    scene: str | None = None  # "morning" / "night": decorations from art.py
 
 
 @dataclass
@@ -222,24 +224,57 @@ def render(frame: Frame, now: datetime, fonts: Fonts, abbreviations: dict[str, s
 
     if frame.greeting:
         text = plain(frame.greeting)
-        font.draw(img, (width - font.width(text)) // 2, height - font.height, text, frame.greeting_color)
+        text_w = font.width(text)
+        x = (width - text_w) // 2
+        y = height - font.height
+        font.draw(img, x, y, text, frame.greeting_color)
+        if frame.scene == "morning":
+            # one icon on each side, vertically centred on the text
+            left, right = art.morning_icons(_local_day(now))
+            mid = y + font.ascent // 2
+            left.draw(img, x - 2 - left.width, min(mid - left.height // 2, height - left.height))
+            right.draw(img, x + text_w + 1, min(mid - right.height // 2, height - right.height))
     return img
 
 
+def _local_day(now: datetime, shift_hours: int = 0):
+    return (now.astimezone(WARSAW) - timedelta(hours=shift_hours)).date()
+
+
 def _render_clock_screen(frame: Frame, now: datetime, fonts: Fonts, size) -> Image.Image:
-    """Night / early morning: big HH:MM and a greeting, nothing else."""
+    """Night / early morning: big HH:MM, a greeting and a bit of pixel art."""
     img = Image.new("RGB", size)
     width, height = size
     clock = now.astimezone(WARSAW).strftime("%H:%M")
     text = plain(frame.greeting or "")
     gap = 5
     top = (height - (fonts.big.height + gap + fonts.text.height)) // 2
-    fonts.big.draw(img, (width - fonts.big.width(clock)) // 2, top, clock, BIG_CLOCK)
-    y = top + fonts.big.height + gap
-    fonts.text.draw(img, (width - fonts.text.width(text)) // 2, y, text, frame.greeting_color)
+    clock_box = _draw_centered(img, fonts.big, top, clock, BIG_CLOCK)
+    text_box = _draw_centered(img, fonts.text, top + fonts.big.height + gap, text, frame.greeting_color)
+
+    if frame.scene == "night":
+        # the "night" lasts from noon to noon, so the sky does not change at midnight
+        moon = art.draw_moon(img, width - 9, 8, 6)
+        art.draw_stars(img, _local_day(now, 12), int(now.timestamp()), [clock_box, text_box, moon])
+    elif frame.scene == "morning":
+        icons = art.morning_icons(_local_day(now))
+        gap_x = 8
+        x = (width - sum(i.width for i in icons) - gap_x) // 2
+        for icon in icons:
+            icon.draw(img, x, top - 5 - icon.height)
+            x += icon.width + gap_x
+
     if frame.error:
         img.putpixel((width - 1, height - 1), TITLE_ERROR)
     return img
+
+
+def _draw_centered(img: Image.Image, font: BdfFont, y: int, text: str, color) -> tuple[int, int, int, int]:
+    """Draw text centred horizontally; returns its bounding box."""
+    w = font.width(text)
+    x = (img.width - w) // 2
+    font.draw(img, x, y, text, color)
+    return (x, y, x + w - 1, y + font.height - 1)
 
 
 def board_rows(frame: Frame, font: BdfFont, height: int) -> list[int]:

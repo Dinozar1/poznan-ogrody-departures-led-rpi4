@@ -163,6 +163,7 @@ def build_frame(cfg: dict, poller: Poller, now: datetime) -> tuple[display.Frame
     if period == "day":
         return frame, cfg["matrix"]["brightness"]
 
+    frame.scene = period
     if period == "morning":
         frame.greeting, frame.greeting_color = sched["morning_text"], display.GREETING_MORNING
     else:
