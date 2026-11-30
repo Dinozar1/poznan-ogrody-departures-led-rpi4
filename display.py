@@ -257,8 +257,10 @@ class MatrixOutput:
         except ImportError as exc:
             raise SystemExit(
                 f"Cannot import rgbmatrix in {sys.executable}: {exc}\n"
-                "The Python bindings of hzeller/rpi-rgb-led-matrix must be installed for\n"
-                "this interpreter (sudo runs the system python3, not a venv or ~/.local).\n"
+                "Install the bindings into the project venv and run with its python:\n"
+                "  python3 -m venv --system-site-packages .venv\n"
+                "  .venv/bin/pip install ~/rpi-rgb-led-matrix\n"
+                "  sudo .venv/bin/python main.py\n"
                 "Use --dry-run to test without the matrix."
             ) from exc
 

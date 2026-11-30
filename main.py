@@ -1,6 +1,6 @@
 """Departure board main loop.
 
-    sudo python3 main.py               run on the LED matrix
+    sudo .venv/bin/python main.py      run on the LED matrix (rgbmatrix lives in .venv)
     python3 main.py --dry-run          draw in the terminal instead
     python3 main.py --png board.png    fetch once, save an enlarged preview, exit
 """

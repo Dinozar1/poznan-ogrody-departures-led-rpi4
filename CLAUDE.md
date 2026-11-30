@@ -8,11 +8,15 @@ Matryca pokazuje dla każdego z 2 przystanków kilka najbliższych odjazdów:
 numer linii, skrócony kierunek, za ile minut. Odświeżanie co ~30 s.
 
 ## Sprzęt (już kupiony i podłączony)
-- Raspberry Pi 4 Model B, Raspberry Pi OS Lite 64-bit, Python 3
+- Raspberry Pi 4 Model B, Raspberry Pi OS 64-bit z desktopem (nie Lite), Python 3.13,
+  host `rpi`, użytkownik `dinozar`, repo w `~/poznan-ogrody-departures-led-rpi4`
 - Adafruit RGB Matrix Bonnet, zworka E→8 przylutowana (panel 64x64)
 - Mod PWM (GPIO4↔GPIO18): NIE (opcjonalny, zrobić jeśli obraz migocze)
 - Panel HUB75 P3, 64x64 px (kwadrat 192x192 mm), 1/32 scan, wejście 5V 4A
-- Biblioteka: hzeller/rpi-rgb-led-matrix (bindingi Pythona, zbudowane ze źródeł)
+- Biblioteka: hzeller/rpi-rgb-led-matrix, źródła w `~/rpi-rgb-led-matrix`. Bindingi
+  Pythona w venv projektu: `.venv` (z --system-site-packages, bo pip poza venv jest
+  zablokowany), instalacja `.venv/bin/pip install ~/rpi-rgb-led-matrix`,
+  uruchamianie `sudo .venv/bin/python main.py`
 - Opcje startowe: rows=64, cols=64, hardware_mapping=adafruit-hat
   (adafruit-hat-pwm przy modzie), gpio_slowdown=4, brightness max 50
 - Wymaga roota. Uważaj na drop_privileges i ścieżki do czcionek (BDF z repo biblioteki).
@@ -52,4 +56,4 @@ autostart jako root), README.md (instalacja krok po kroku)
 - Zaczynaj od najmniejszego działającego kroku: najpierw API, potem rysowanie,
   potem pętla, na końcu systemd
 - Małe commity. Nie instaluj niczego globalnie bez pytania
-- Na Pi używaj apt dla pillow i requests. Biblioteka matrycy jest już zainstalowana
+- Na Pi używaj apt dla pillow i requests. Biblioteka matrycy tylko w `.venv` projektu
