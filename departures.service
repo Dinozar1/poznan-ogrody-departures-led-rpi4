@@ -1,0 +1,25 @@
+# systemd unit: starts the departure board at boot, independent of any
+# login or SSH session, and restarts it if it crashes.
+#
+# Install (paths below assume user "dinozar"; adjust if yours differ):
+#   sudo cp departures.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now departures
+
+[Unit]
+Description=Poznan departures LED board
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+# root is needed for the GPIO / LED matrix
+User=root
+WorkingDirectory=/home/dinozar/poznan-ogrody-departures-led-rpi4
+ExecStart=/home/dinozar/poznan-ogrody-departures-led-rpi4/.venv/bin/python main.py -v
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
