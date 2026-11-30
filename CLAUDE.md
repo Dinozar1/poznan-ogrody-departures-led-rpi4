@@ -1,0 +1,52 @@
+# poznan-departures-led
+
+Tablica odjazdów tramwajów i autobusów z 2 poznańskich przystanków na matrycy LED.
+Rozmawiaj ze mną po polsku. Kod, komentarze i commity pisz po angielsku.
+
+## Cel
+Matryca pokazuje dla każdego z 2 przystanków kilka najbliższych odjazdów:
+numer linii, skrócony kierunek, za ile minut. Odświeżanie co ~30 s.
+
+## Sprzęt (już kupiony i podłączony)
+- Raspberry Pi 4 Model B, Raspberry Pi OS Lite 64-bit, Python 3
+- Adafruit RGB Matrix Bonnet, zworka E→8 przylutowana (panel 64x64)
+- Mod PWM (GPIO4↔GPIO18): <<TAK / NIE>>
+- Panel HUB75 P3, 64x64 px (kwadrat 192x192 mm), 1/32 scan, wejście 5V 4A
+- Biblioteka: hzeller/rpi-rgb-led-matrix (bindingi Pythona, zbudowane ze źródeł)
+- Opcje startowe: rows=64, cols=64, hardware_mapping=adafruit-hat
+  (adafruit-hat-pwm przy modzie), gpio_slowdown=4, brightness max 50
+- Wymaga roota. Uważaj na drop_privileges i ścieżki do czcionek (BDF z repo biblioteki).
+- Nie rysuj dużych białych powierzchni (limit prądu zasilacza).
+
+## Dane
+- Źródło: PEKA Wirtualny Monitor (https://www.peka.poznan.pl/vm/), nieoficjalne API.
+  Nieoficjalna dokumentacja: github.com/xavery/peka-vm-api
+- Format zapytań NIE jest zweryfikowany. Najpierw sprawdź go curlem
+  (wyszukiwanie przystanku, lista słupków, czasy odjazdów) i dopiero potem pisz kod.
+- Odpytuj nie częściej niż co 30 s. Obsłuż błędy sieci i API bez crashu
+  (pokaż ostatnie dane i mały wskaźnik błędu).
+
+## Przystanki
+<<nazwa przystanku 1, kierunki/linie>>
+<<nazwa przystanku 2, kierunki/linie>>
+Jeśli powyższe są puste lub niejasne, zapytaj mnie. Znajdź kody słupków
+przez API i pokaż mi je do potwierdzenia.
+
+## Wyświetlanie
+- 64x64 px: czcionka 4x6 lub 5x7, ok. 10 linii po 6 px
+- Układ: nagłówek przystanku + 3-4 odjazdy, np. `16 Piatk. 3'`
+- Bez polskich znaków (zamiana ą→a itd.), skracanie kierunków słownikiem w configu
+- Poniżej minuty pokaż "teraz" lub ">>"
+- Tryb bez sprzętu (--dry-run), który rysuje do terminala, żeby dało się
+  testować bez matrycy
+
+## Struktura repo
+main.py (pętla), peka.py (klient API + CLI do szukania słupków), display.py,
+config.toml (przystanki, skróty, jasność, interwał), departures.service (systemd,
+autostart jako root), README.md (instalacja krok po kroku)
+
+## Zasady pracy
+- Zaczynaj od najmniejszego działającego kroku: najpierw API, potem rysowanie,
+  potem pętla, na końcu systemd
+- Małe commity. Nie instaluj niczego globalnie bez pytania
+- Na Pi używaj apt dla pillow i requests. Biblioteka matrycy jest już zainstalowana
