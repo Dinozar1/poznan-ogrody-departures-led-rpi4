@@ -99,12 +99,25 @@ def load_config(path: Path) -> dict:
         cfg = tomllib.load(f)
     font = Path(cfg["display"]["font"])
     cfg["display"]["font"] = font if font.is_absolute() else path.parent / font
+    for stop in cfg["stops"]:
+        fmt = stop.setdefault("scheduled_format", "min")
+        if fmt not in ("min", "clock"):
+            raise SystemExit(f"{path}: stop {stop['code']}: scheduled_format must be 'min' or 'clock'")
+        stop["scheduled_color"] = tuple(stop.get("scheduled_color", display.SCHEDULED))
     return cfg
 
 
 def build_frame(cfg: dict, poller: Poller) -> display.Frame:
     data, error = poller.snapshot()
-    sections = [display.Section(rows=s["rows"], departures=d) for s, d in zip(cfg["stops"], data)]
+    sections = [
+        display.Section(
+            rows=s["rows"],
+            departures=d,
+            scheduled_format=s["scheduled_format"],
+            scheduled_color=s["scheduled_color"],
+        )
+        for s, d in zip(cfg["stops"], data)
+    ]
     return display.Frame(title=cfg["display"]["title"], sections=sections, error=error)
 
 

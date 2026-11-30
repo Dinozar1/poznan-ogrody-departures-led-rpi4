@@ -39,8 +39,10 @@ GTFS stop_code = kod słupka PEKA. Szukanie: `python3 peka.py bollards <nazwa>`.
 - 64x64 px: czcionka 4x6 lub 5x7, ok. 10 linii po 6 px
 - Układ: nagłówek przystanku + 3-4 odjazdy, np. `16 Piatk. 3 min`
 - Bez polskich znaków (zamiana ą→a itd.), skracanie kierunków słownikiem w configu
-- Czas odjazdu jak na stronie PEKA VM: odjazd z rozkładu (realTime=false, np. tramwaj
-  jeszcze nie stoi na pętli) jako godzina HH:MM, odjazd na żywo jako minuty
+- Czas odjazdu zawsze jako "za ile" (N min). Odjazd na żywo (realTime=true) na zielono.
+  Odjazd tylko z rozkładu (realTime=false, API podaje godzinę): tramwaje na niebiesko
+  (tramwaj jeszcze nie stoi na pętli, ale odjedzie), autobus na czerwono (autobus widmo,
+  może nie przyjechać). Format i kolor ustawiane per przystanek w config.toml
 - Minuty w formacie "3 min", poniżej minuty migające "<1 min" (jak tablice na przystankach)
 - API daje odjazdy tylko ok. 30 min do przodu, to wystarcza
 - Nagłówek z aktualną godziną HH:MM:SS synchronizowaną z serwerem PEKA (getServerTime)

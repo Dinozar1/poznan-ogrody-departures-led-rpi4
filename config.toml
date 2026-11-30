@@ -24,12 +24,18 @@ label = "tram"
 code = "OGDY42"          # Ogrody, tram loop departures (GTFS stop_id 59)
 lines = []               # empty = all lines
 rows = 5
+# Timetable-only departures (API gives a clock time, not a live prediction):
+# shown as "min" or "clock", in this RGB colour. Live ones are always green.
+scheduled_format = "min"
+scheduled_color = [90, 150, 255]   # blue: tram not at the loop yet, but it will leave
 
 [[stops]]
 label = "bus 193"
 code = "OGDY06"          # Ogrody, buses towards Os. Sobieskiego (GTFS stop_id 622)
 lines = ["193"]
 rows = 2                 # API returns only ~30 min ahead, so 1-2 buses
+scheduled_format = "min"
+scheduled_color = [255, 30, 30]    # red: "ghost bus", no live data, may not come
 
 # Direction abbreviations (exact API direction -> text shown).
 # Directions not listed here are transliterated and cut to fit.

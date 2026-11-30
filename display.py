@@ -23,8 +23,8 @@ CLOCK = (200, 200, 200)
 SEPARATOR = (40, 40, 40)
 LINE = (255, 190, 0)
 DIRECTION = (170, 170, 170)
-LIVE = (0, 220, 80)  # real-time prediction, shown as minutes
-SCHEDULED = (90, 150, 255)  # timetable only, shown as clock time
+LIVE = (0, 220, 80)  # real-time prediction
+SCHEDULED = (90, 150, 255)  # default for timetable-only departures
 MUTED = (90, 90, 90)
 
 ROW_GAP = 1  # blank pixel rows between text rows
@@ -135,6 +135,9 @@ class BdfFont:
 class Section:
     rows: int
     departures: list[Departure] | None  # None = no (fresh) data
+    # How to show timetable-only departures (realTime false): "min" or "clock"
+    scheduled_format: str = "min"
+    scheduled_color: tuple[int, int, int] = SCHEDULED
 
 
 @dataclass
@@ -153,20 +156,22 @@ def short_direction(direction: str, abbreviations: dict[str, str]) -> str:
     return plain(abbreviations.get(direction, direction))
 
 
-def when_label(dep: Departure, now: datetime) -> tuple[str, tuple[int, int, int]]:
-    """Time column, following the official PEKA VM page.
+def when_label(dep: Departure, now: datetime, section: Section) -> tuple[str, tuple[int, int, int]]:
+    """Time column: "3 min", below one minute a blinking "<1 min".
 
-    Timetable-only departures (e.g. a tram not yet at the loop) show the
-    scheduled clock time; real-time ones show "3 min", and below one minute
-    a blinking "<1 min", like the boards at the stops.
+    Live predictions are green. Timetable-only departures (the API gives a
+    clock time: a tram not yet at the loop, or a "ghost" bus that may never
+    come) use the section's scheduled colour, and its format ("min" or the
+    clock time).
     """
-    if not dep.realtime:
-        return dep.departure.astimezone(WARSAW).strftime("%H:%M"), SCHEDULED
+    if not dep.realtime and section.scheduled_format == "clock":
+        return dep.departure.astimezone(WARSAW).strftime("%H:%M"), section.scheduled_color
+    color = LIVE if dep.realtime else section.scheduled_color
     minutes = dep.minutes_left(now)
     if minutes > 0:
-        return f"{minutes} min", LIVE
+        return f"{minutes} min", color
     blink_on = int(now.timestamp()) % 2 == 0
-    return ("<1 min" if blink_on else ""), LIVE
+    return ("<1 min" if blink_on else ""), color
 
 
 # --- rendering ---------------------------------------------------------------
@@ -211,8 +216,9 @@ def render_text(frame: Frame, now: datetime, abbreviations: dict[str, str]) -> l
         if not upcoming:
             out.append("brak odjazdow")
         for dep in upcoming:
-            label, _ = when_label(dep, now)
-            out.append(f"{dep.line:>3} {short_direction(dep.direction, abbreviations):12} {label:>6}")
+            label, _ = when_label(dep, now, section)
+            note = "" if dep.realtime else "  (rozklad)"
+            out.append(f"{dep.line:>3} {short_direction(dep.direction, abbreviations):12} {label:>6}{note}")
     return out
 
 
@@ -230,7 +236,7 @@ def _draw_section(img, y, section: Section, now, font, abbreviations, pitch, wid
     line_w = max(font.width(d.line) for d in upcoming)
     dir_x = line_w + COL_GAP
     for dep in upcoming:
-        label, color = when_label(dep, now)
+        label, color = when_label(dep, now, section)
         # keep room for the widest minutes label so the blink does not move text
         time_x = width - max(font.width(label), font.width("00 min"))
         font.draw(img, line_w - font.width(dep.line), y, dep.line, LINE)
