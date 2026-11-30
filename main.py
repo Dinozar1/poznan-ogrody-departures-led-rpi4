@@ -189,6 +189,8 @@ def main() -> int:
     parser.add_argument("--png", type=Path, help="fetch once, save a preview PNG and exit")
     parser.add_argument("--time", metavar="HH:MM",
                         help="pretend the clock shows this time (to preview night/morning mode)")
+    parser.add_argument("--scene", choices=sorted(art.NIGHT_SCENES),
+                        help="force this night scene (preview; use with --time 23:50)")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
 
@@ -216,6 +218,8 @@ def main() -> int:
     def next_frame(with_text: bool = False):
         now = clock.now() + shift
         frame, brightness = build_frame(cfg, poller, now)
+        if args.scene and frame.night_scene:
+            frame.night_scene = args.scene
         size = (cfg["matrix"]["cols"], cfg["matrix"]["rows"])
         img = display.render(frame, now, fonts, abbreviations, size)
         text = display.render_text(frame, now, fonts, abbreviations, size) if with_text else None
