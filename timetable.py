@@ -161,10 +161,14 @@ class Timetable:
 
     def departures(self, code: str, now: datetime, within: timedelta,
                    lines: set[str] | None = None) -> list[Departure] | None:
-        """Scheduled departures between now and now + within; None when the
-        feed does not cover today (no knowledge rather than no departures)."""
+        """Scheduled departures between now and now + within.
+
+        None means "unknown" rather than "no departures": the feed does not
+        cover today, or has no trips at all from this bollard today (e.g. the
+        ZTM feed sometimes lacks Sunday trips).
+        """
         local = now.astimezone(WARSAW)
-        if not self.covers(local.date()):
+        if not self.covers(local.date()) or not self._day(code, local.date())[1]:
             return None
         out = []
         for offset in (-1, 0, 1):  # yesterday: times past 24:00; tomorrow: after midnight
