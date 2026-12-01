@@ -5,8 +5,9 @@ do Raspberry Pi 4. Pokazuje tramwaje z pętli i autobus 193 („za ile minut”)
 aktualną godzinę zsynchronizowaną z serwerem PEKA i pogodę. Rano i w nocy
 przyciemnia się, a gdy nic nie jeździ, wyświetla duży zegar z obrazkiem.
 
-Dane: nieoficjalne API [PEKA Wirtualny Monitor](https://www.peka.poznan.pl/vm/)
-i [Open-Meteo](https://open-meteo.com/) (pogoda).
+Dane: nieoficjalne API [PEKA Wirtualny Monitor](https://www.peka.poznan.pl/vm/),
+rozkład GTFS [ZTM Poznań](https://www.ztm.poznan.pl/pl/dla-deweloperow/) (zapas, gdy
+PEKA nie działa) i [Open-Meteo](https://open-meteo.com/) (pogoda).
 
 ## Sprzęt
 
@@ -104,6 +105,9 @@ python3 peka.py bollards Ogrody        # słupki przystanku i ich kody
 python3 peka.py times OGDY42           # odjazdy ze słupka
 python3 peka.py clock                  # czas serwera PEKA vs zegar systemowy
 python3 weather.py                     # aktualna pogoda
+python3 timetable.py show OGDY06 193   # odjazdy z offline rozkładu (GTFS)
+sudo python3 timetable.py update       # pobranie rozkładu teraz (normalnie robi to tablica)
+python3 main.py --dry-run --offline    # podgląd trybu awaryjnego (PEKA nie działa)
 python3 main.py --png podglad.png      # podgląd tablicy jako obrazek
 python3 main.py --dry-run --time 06:30 # podgląd poranka w terminalu
 ```
@@ -119,3 +123,6 @@ python3 main.py --dry-run --time 06:30 # podgląd poranka w terminalu
   matrycy. Jeśli dalej migocze, pomaga mod PWM (zworka GPIO4–GPIO18 na Bonnecie)
   i `hardware_mapping = "adafruit-hat-pwm"` w configu.
 - **Czerwony zegar** – brak połączenia z PEKA; tablica pokazuje ostatnie dane.
+- **Pomarańczowe minuty** – PEKA nie odpowiada od ponad 5 minut, minuty są liczone
+  z rozkładu ZTM (GTFS) pobieranego co noc do `cache/timetable.json`. Gdy PEKA
+  wróci, tablica sama przełączy się na dane na żywo.

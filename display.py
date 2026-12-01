@@ -26,6 +26,7 @@ LINE = (255, 190, 0)
 DIRECTION = (170, 170, 170)
 LIVE = (0, 220, 80)  # real-time prediction
 SCHEDULED = (90, 150, 255)  # default for timetable-only departures
+FALLBACK = (255, 100, 0)  # no PEKA data: minutes computed from the offline timetable
 MUTED = (90, 90, 90)
 BIG_CLOCK = (255, 140, 0)
 TEMP_COLD = (120, 180, 255)  # <= 0 C
@@ -145,6 +146,7 @@ class Section:
     # How to show timetable-only departures (realTime false): "min" or "clock"
     scheduled_format: str = "min"
     scheduled_color: tuple[int, int, int] = SCHEDULED
+    fallback: bool = False  # PEKA is down: departures come from the offline timetable
 
 
 @dataclass
@@ -199,9 +201,12 @@ def when_label(dep: Departure, now: datetime, section: Section) -> tuple[str, tu
     come) use the section's scheduled colour, and its format ("min" or the
     clock time).
     """
-    if not dep.realtime and section.scheduled_format == "clock":
+    if section.fallback:
+        color = FALLBACK
+    elif not dep.realtime and section.scheduled_format == "clock":
         return dep.departure.astimezone(WARSAW).strftime("%H:%M"), section.scheduled_color
-    color = LIVE if dep.realtime else section.scheduled_color
+    else:
+        color = LIVE if dep.realtime else section.scheduled_color
     minutes = dep.minutes_left(now)
     if minutes > 0:
         return f"{minutes} min", color
@@ -314,7 +319,7 @@ def render_text(frame: Frame, now: datetime, fonts: Fonts, abbreviations: dict[s
             out.append("brak odjazdow")
         for dep in upcoming:
             label, _ = when_label(dep, now, section)
-            note = "" if dep.realtime else "  (rozklad)"
+            note = "  (rozklad offline)" if section.fallback else "" if dep.realtime else "  (rozklad)"
             out.append(f"{dep.line:>3} {short_direction(dep.direction, abbreviations):12} {label:>6}{note}")
     return out
 

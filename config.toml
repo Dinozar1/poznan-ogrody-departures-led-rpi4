@@ -45,6 +45,14 @@ longitude = 16.88
 interval = 600           # seconds between updates (min 300)
 windy_kmh = 30           # wind icon from this wind speed, unless it rains or snows
 
+# Offline timetable (ZTM GTFS feed) used when PEKA does not answer for
+# api.stale_after seconds: minutes are counted from it and shown in orange.
+# Downloaded at start if missing, before it expires, and every night.
+[timetable]
+enabled = true
+cache = "cache/timetable.json"      # relative to this file
+update_hour = 3                     # nightly update, Europe/Warsaw
+
 # Sections are drawn top to bottom. `code` is the PEKA bollard code
 # (= GTFS stop_code), find it with: python3 peka.py bollards <stop name>
 [[stops]]

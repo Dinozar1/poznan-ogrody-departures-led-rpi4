@@ -29,6 +29,11 @@ numer linii, skrócony kierunek, za ile minut. Odświeżanie co ~30 s.
   (wyszukiwanie przystanku, lista słupków, czasy odjazdów) i dopiero potem pisz kod.
 - Odpytuj nie częściej niż co 30 s. Obsłuż błędy sieci i API bez crashu
   (pokaż ostatnie dane i mały wskaźnik błędu: czerwony zegar w nagłówku).
+- Gdy PEKA nie odpowiada dłużej niż api.stale_after (5 min): odjazdy z offline rozkładu
+  GTFS ZTM (timetable.py -> cache/timetable.json), minuty na pomarańczowo. Rozkład
+  pobierany przy starcie, jeśli go brak, co noc o 3:00 i przed końcem ważności feedu.
+  GTFS: https://www.ztm.poznan.pl/pl/dla-deweloperow/getGTFSFile (stop_code = kod PEKA,
+  trip_headsign = kierunek jak w PEKA). `--offline` udaje awarię PEKA (podgląd).
 - Pogoda: Open-Meteo (api.open-meteo.com), bez klucza, co 10 min, współrzędne Ogrodów
   zaokrąglone do 2 miejsc. Tylko temperatura w °C + jedna ikonka (art.WEATHER_ICONS).
 

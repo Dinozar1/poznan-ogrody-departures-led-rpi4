@@ -4,6 +4,7 @@
     python3 main.py --dry-run          draw in the terminal instead
     python3 main.py --png board.png    fetch once, save an enlarged preview, exit
     python3 main.py --dry-run --time 23:45   preview the night screen
+    python3 main.py --dry-run --offline      preview the offline timetable (orange)
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ import requests
 
 import art
 import display
+import timetable
 import weather
 from peka import WARSAW, Departure, PekaClient, PekaError, ServerClock
 
@@ -52,6 +54,7 @@ class Poller(threading.Thread):
         self._fetched_at: list[float | None] = [None] * len(stops)
         self._error = False
         self._next_sync = 0.0
+        self.simulate_down = False  # --offline: behave as if PEKA did not answer
 
     def run(self) -> None:
         while not self.stopped.is_set():
@@ -59,6 +62,10 @@ class Poller(threading.Thread):
             self.stopped.wait(self.interval)
 
     def step(self) -> None:
+        if self.simulate_down:
+            with self._lock:
+                self._error = True
+            return
         if time.monotonic() >= self._next_sync:
             self.sync_clock()
         self.poll()
@@ -139,6 +146,59 @@ class WeatherPoller(threading.Thread):
             return self._weather
 
 
+class TimetableUpdater(threading.Thread):
+    """Keeps the offline GTFS timetable fresh: downloads it when missing,
+    when it is about to expire, and once every night at `update_hour`."""
+
+    CHECK_EVERY = 1800  # seconds
+
+    def __init__(self, cfg: dict, codes: set[str]):
+        super().__init__(name="timetable", daemon=True)
+        self.path = cfg["cache"]
+        self.update_hour = cfg["update_hour"]
+        self.codes = codes
+        self.stopped = threading.Event()
+        self._lock = threading.Lock()
+        self._timetable = timetable.Timetable.load(self.path)
+
+    def run(self) -> None:
+        while not self.stopped.is_set():
+            self.step()
+            self.stopped.wait(self.CHECK_EVERY)
+
+    def needs_update(self) -> bool:
+        tt = self.current()
+        if tt is None or not tt.has_stops(self.codes):
+            return True
+        now = datetime.now(WARSAW)
+        if not tt.covers(now.date() + timedelta(days=1)):  # feed ends tomorrow
+            return True
+        return now - tt.generated > timedelta(hours=20) and now.hour == self.update_hour
+
+    def step(self) -> None:
+        if not self.needs_update():
+            return
+        try:
+            data = timetable.update(self.path, self.codes)
+        except timetable.TimetableError as exc:
+            log.warning("%s", exc)
+            return
+        log.info("timetable updated: feed %s, %s..%s", data["feed"], data["first_day"], data["last_day"])
+        with self._lock:
+            self._timetable = timetable.Timetable(data)
+
+    def current(self) -> timetable.Timetable | None:
+        with self._lock:
+            return self._timetable
+
+
+TIMETABLE_DEFAULTS = {
+    "enabled": True,
+    "cache": "cache/timetable.json",
+    "update_hour": 3,
+}
+FALLBACK_WINDOW = timedelta(minutes=99)  # offline departures shown up to this far ahead
+
 WEATHER_DEFAULTS = {
     "enabled": True,
     "latitude": 52.42,
@@ -176,6 +236,10 @@ def load_config(path: Path) -> dict:
             raise SystemExit(f"{path}: schedule.{key} must look like HH:MM") from None
     cfg["schedule"] = sched
     cfg["weather"] = {**WEATHER_DEFAULTS, **cfg.get("weather", {})}
+    tt = {**TIMETABLE_DEFAULTS, **cfg.get("timetable", {})}
+    cache = Path(tt["cache"])
+    tt["cache"] = cache if cache.is_absolute() else path.parent / cache
+    cfg["timetable"] = tt
     for stop in cfg["stops"]:
         fmt = stop.setdefault("scheduled_format", "min")
         if fmt not in ("min", "clock"):
@@ -204,18 +268,24 @@ def _show_weather(frame: display.Frame, w: weather.Weather, windy_kmh: float) ->
 
 
 def build_frame(cfg: dict, poller: Poller, now: datetime,
-                current_weather: weather.Weather | None = None) -> tuple[display.Frame, int]:
+                current_weather: weather.Weather | None = None,
+                offline: timetable.Timetable | None = None) -> tuple[display.Frame, int]:
     """The frame to draw at `now` and the brightness to draw it with."""
     data, error = poller.snapshot()
-    sections = [
-        display.Section(
+    sections = []
+    for s, deps in zip(cfg["stops"], data):
+        fallback = False
+        if deps is None and offline is not None:
+            # no fresh PEKA data: count down from the offline timetable instead
+            deps = offline.departures(s["code"], now, FALLBACK_WINDOW, set(s.get("lines") or []))
+            fallback = deps is not None
+        sections.append(display.Section(
             rows=s["rows"],
-            departures=d,
+            departures=deps,
             scheduled_format=s["scheduled_format"],
             scheduled_color=s["scheduled_color"],
-        )
-        for s, d in zip(cfg["stops"], data)
-    ]
+            fallback=fallback,
+        ))
     frame = display.Frame(title=cfg["display"]["title"], sections=sections, error=error)
 
     # the header shows the weather (icon + temperature) instead of the title
@@ -257,6 +327,8 @@ def main() -> int:
                         help="pretend the clock shows this time (to preview night/morning mode)")
     parser.add_argument("--scene", choices=sorted(art.NIGHT_SCENES),
                         help="force this night scene (preview; use with --time 23:50)")
+    parser.add_argument("--offline", action="store_true",
+                        help="pretend PEKA is down (preview the offline timetable)")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
 
@@ -276,6 +348,10 @@ def main() -> int:
     poller = Poller(client, clock, cfg["stops"], cfg["api"])
     weather_poller = (WeatherPoller(cfg["weather"], cfg["api"]["timeout"])
                       if cfg["weather"]["enabled"] else None)
+    updater = (TimetableUpdater(cfg["timetable"], {s["code"] for s in cfg["stops"]})
+               if cfg["timetable"]["enabled"] else None)
+    if args.offline:
+        poller.simulate_down = True
 
     shift = timedelta(0)
     if args.time:
@@ -286,7 +362,8 @@ def main() -> int:
     def next_frame(with_text: bool = False):
         now = clock.now() + shift
         current_weather = weather_poller.snapshot() if weather_poller else None
-        frame, brightness = build_frame(cfg, poller, now, current_weather)
+        offline = updater.current() if updater else None
+        frame, brightness = build_frame(cfg, poller, now, current_weather, offline)
         if args.scene and frame.night_scene:
             frame.night_scene = args.scene
         size = (cfg["matrix"]["cols"], cfg["matrix"]["rows"])
@@ -298,6 +375,8 @@ def main() -> int:
         poller.step()
         if weather_poller:
             weather_poller.step()
+        if updater:
+            updater.step()
         img, text, brightness = next_frame(with_text=True)
         display.save_preview(img, args.png)
         print("\n".join(text + [f"jasnosc: {brightness}"]))
@@ -310,6 +389,8 @@ def main() -> int:
     poller.start()
     if weather_poller:
         weather_poller.start()
+    if updater:
+        updater.start()
     try:
         while not stop.is_set():
             img, text, brightness = next_frame(with_text=args.dry_run)
@@ -323,6 +404,8 @@ def main() -> int:
         poller.stopped.set()
         if weather_poller:
             weather_poller.stopped.set()
+        if updater:
+            updater.stopped.set()
         output.close()
     return 0
 
