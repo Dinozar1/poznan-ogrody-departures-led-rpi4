@@ -37,6 +37,9 @@ GREETING_NIGHT = (120, 90, 220)
 DATE = (140, 140, 140)  # dimmer than the clock, neutral (not a departure colour)
 
 ROW_GAP = 1  # blank pixel rows between text rows
+# A separator line sits in the gap row above it and has this many blank rows
+# below, so it is 1px from the text on both sides (the descender row above).
+SEPARATOR_GAP = 1
 COL_GAP = 2  # pixels between line / direction / time columns
 DROP_AFTER = timedelta(seconds=60)  # hide departures this long in the past
 
@@ -198,10 +201,11 @@ def short_direction(direction: str, abbreviations: dict[str, str]) -> str:
 def when_label(dep: Departure, now: datetime, section: Section) -> tuple[str, tuple[int, int, int]]:
     """Time column: "3 min", below one minute a blinking "<1 min".
 
-    Live predictions are green. Timetable-only departures (the API gives a
-    clock time: a tram not yet at the loop, or a "ghost" bus that may never
-    come) use the section's scheduled colour, and its format ("min" or the
-    clock time).
+    Live predictions are green: at a loop that means the tram is already
+    standing there (it logs on to its trip on arrival). Timetable-only
+    departures (the API gives a clock time: a tram not yet at the loop, or a
+    "ghost" bus that may never come) use the section's scheduled colour, and
+    its format ("min" or the clock time).
     """
     if section.fallback:
         color = FALLBACK
@@ -243,12 +247,14 @@ def render(frame: Frame, now: datetime, fonts: Fonts, abbreviations: dict[str, s
 
     rows = board_rows(frame, font, height)
     for section, n in zip(frame.sections, rows):
-        _hline(img, y, SEPARATOR)
-        y += 2
+        _hline(img, y - ROW_GAP, SEPARATOR)
+        y += SEPARATOR_GAP
         y = _draw_section(img, y, section, n, now, font, abbreviations, pitch, width)
     if frame.date_text:
-        # bottom row; it may take the blank row under the last departure
-        _draw_centered(img, font, height - font.ascent, plain(frame.date_text), DATE)
+        # bottom row (no descenders), with its own separator above
+        date_y = height - font.ascent
+        _hline(img, date_y - SEPARATOR_GAP - 1, SEPARATOR)
+        _draw_centered(img, font, date_y, plain(frame.date_text), DATE)
     return img
 
 
@@ -291,15 +297,16 @@ def board_rows(frame: Frame, font: BdfFont, height: int) -> list[int]:
     pitch = font.height + ROW_GAP
     available = height - pitch
     if frame.date_text:
-        # the date row (no descenders) may overlap the last departure's blank row
-        available -= font.ascent - ROW_GAP
+        # date text, the blank row and separator above it (the separator may
+        # take the gap row of the last departure)
+        available -= font.ascent + SEPARATOR_GAP + 1 - ROW_GAP
     return _fit_rows([s.rows for s in frame.sections], available, pitch)
 
 
 def _fit_rows(rows: list[int], available: int, pitch: int) -> list[int]:
-    """Shrink the largest sections until all fit (each costs 2px + rows*pitch)."""
+    """Shrink the largest sections until all fit (each costs a gap + rows*pitch)."""
     rows = list(rows)
-    while sum(2 + n * pitch for n in rows) > available and max(rows) > 1:
+    while sum(SEPARATOR_GAP + n * pitch for n in rows) > available and max(rows) > 1:
         rows[rows.index(max(rows))] -= 1
     return rows
 
@@ -331,6 +338,7 @@ def render_text(frame: Frame, now: datetime, fonts: Fonts, abbreviations: dict[s
             note = "  (rozklad offline)" if section.fallback else "" if dep.realtime else "  (rozklad)"
             out.append(f"{dep.line:>3} {short_direction(dep.direction, abbreviations):12} {label:>6}{note}")
     if frame.date_text:
+        out.append("-" * 24)
         out.append(plain(frame.date_text))
     return out
 

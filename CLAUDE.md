@@ -50,11 +50,17 @@ GTFS stop_code = kod słupka PEKA. Szukanie: `python3 peka.py bollards <nazwa>`.
   Odjazd tylko z rozkładu (realTime=false, API podaje godzinę): tramwaje na niebiesko
   (tramwaj jeszcze nie stoi na pętli, ale odjedzie), autobus na czerwono (autobus widmo,
   może nie przyjechać). Format i kolor ustawiane per przystanek w config.toml
+- Na pętli OGDY42 realTime=true = tramwaj już stoi na pętli (loguje się na kurs po
+  przyjeździe; sprawdzone 2026-12-04 z GPS z GTFS-RT: seq=0, 10-30 m od peronu, a tramwaje
+  realTime=false z przypisanym wozem jeszcze jeździły jako inne linie 1-3,5 km dalej).
+  onStopPoint=true pojawia się dopiero ~30 s przed odjazdem (podjazd na peron), nie używać
+  go do koloru
+- Linie oddzielające leżą w rzędzie przerwy pod tekstem (po 1 px odstępu z obu stron)
 - Minuty w formacie "3 min", poniżej minuty migające "<1 min" (jak tablice na przystankach)
 - API daje odjazdy tylko ok. 30 min do przodu, to wystarcza
 - Nagłówek z aktualną godziną HH:MM:SS synchronizowaną z serwerem PEKA (getServerTime),
   po lewej zamiast "OGRODY" ikonka pogody + temperatura (rano na zmianę z powitaniem co 5 s)
-- Data w ostatnim wierszu pod autobusem, szara, wyśrodkowana, np. `Pt 04/12/26`
+- Data w ostatnim wierszu pod autobusem (z linią nad nią), szara, wyśrodkowana, np. `Pt 04/12/26`
   ([display] date_format, {weekday} = Pn Wt Sr Cz Pt Sb Nd bez ogonków w dół, bo
   zajmuje wolny wiersz pod ostatnim odjazdem; "" ukrywa). Na dużym zegarze jej nie ma
 - Tryby (godziny i jasności w [schedule] w config.toml):

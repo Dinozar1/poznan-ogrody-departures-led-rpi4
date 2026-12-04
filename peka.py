@@ -9,7 +9,10 @@ Verified behaviour (2026-11):
   {"failure": "brak"}, unknown methods return {}. HTTP status is always 200.
 - getTimes "departure" carries a "Z" suffix but is Warsaw local time.
   "realTime": false means a timetable estimate (the official page then shows
-  the clock time), true means a live prediction (shown as minutes).
+  the clock time), true means a live prediction (shown as minutes). At a
+  terminus a vehicle logs on to its trip when it arrives there, so true
+  means the tram already stands at the loop. "onStopPoint" turns true only
+  ~30 s before departure, when it pulls up to the departure platform.
 - getServerTime returns true UTC epoch milliseconds.
 - Naming trap: getBollardsByStopPoint returns each bollard with `symbol` and
   `tag`. getTimes expects the bollard's `tag` value under the key "symbol"
@@ -68,7 +71,7 @@ class Departure:
     departure: datetime  # timezone-aware, UTC
     minutes: int  # as reported by the server at fetch time
     realtime: bool  # False = timetable estimate only
-    on_stop: bool  # vehicle is currently at the stop
+    on_stop: bool  # vehicle is at the platform (at a loop: only ~30 s before leaving)
 
     def minutes_left(self, now: datetime) -> int:
         """Whole minutes until departure (same rounding as the server), never negative.
