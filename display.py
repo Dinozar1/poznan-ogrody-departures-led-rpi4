@@ -151,6 +151,10 @@ class Section:
     scheduled_format: str = "min"
     scheduled_color: tuple[int, int, int] = SCHEDULED
     fallback: bool = False  # PEKA is down: departures come from the offline timetable
+    min_minutes: int = 0  # hide departures sooner than this (too late to catch them)
+
+    def shown(self, dep: Departure, now: datetime) -> bool:
+        return dep.departure >= now - DROP_AFTER and dep.minutes_left(now) >= self.min_minutes
 
 
 @dataclass
@@ -176,9 +180,9 @@ class Fonts:
 
 
 def departures_within(sections: list[Section], now: datetime, within: timedelta) -> bool:
-    """True if any section has a departure due between now and now + within."""
+    """True if any section shows a departure due between now and now + within."""
     return any(
-        now - DROP_AFTER <= d.departure <= now + within
+        s.shown(d, now) and d.departure <= now + within
         for s in sections
         for d in s.departures or []
     )
@@ -313,7 +317,7 @@ def _fit_rows(rows: list[int], available: int, pitch: int) -> list[int]:
 
 def _upcoming(section: Section, now: datetime, limit: int | None = None) -> list[Departure]:
     return sorted(
-        (d for d in section.departures or [] if d.departure >= now - DROP_AFTER),
+        (d for d in section.departures or [] if section.shown(d, now)),
         key=lambda d: d.departure,
     )[: limit or section.rows]
 

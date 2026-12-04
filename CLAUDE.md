@@ -57,6 +57,9 @@ GTFS stop_code = kod słupka PEKA. Szukanie: `python3 peka.py bollards <nazwa>`.
   go do koloru
 - Linie oddzielające leżą w rzędzie przerwy pod tekstem (po 1 px odstępu z obu stron)
 - Minuty w formacie "3 min", poniżej minuty migające "<1 min" (jak tablice na przystankach)
+- Odjazdów, na które nie da się zdążyć z domu, nie pokazujemy (min_minutes per przystanek):
+  tramwaje bez "<1 min" (min_minutes=1), autobus bez "<1 min" i "1 min" (min_minutes=2);
+  ich miejsce zajmują kolejne odjazdy. Duży zegar też ich nie liczy
 - API daje odjazdy tylko ok. 30 min do przodu, to wystarcza
 - Nagłówek z aktualną godziną HH:MM:SS synchronizowaną z serwerem PEKA (getServerTime),
   po lewej zamiast "OGRODY" ikonka pogody + temperatura (rano na zmianę z powitaniem co 5 s)

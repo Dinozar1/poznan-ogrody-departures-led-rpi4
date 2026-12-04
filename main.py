@@ -247,6 +247,8 @@ def load_config(path: Path) -> dict:
         if fmt not in ("min", "clock"):
             raise SystemExit(f"{path}: stop {stop['code']}: scheduled_format must be 'min' or 'clock'")
         stop["scheduled_color"] = tuple(stop.get("scheduled_color", display.SCHEDULED))
+        if not isinstance(stop.setdefault("min_minutes", 0), int) or stop["min_minutes"] < 0:
+            raise SystemExit(f"{path}: stop {stop['code']}: min_minutes must be a whole number >= 0")
     return cfg
 
 
@@ -294,6 +296,7 @@ def build_frame(cfg: dict, poller: Poller, now: datetime,
             departures=deps,
             scheduled_format=s["scheduled_format"],
             scheduled_color=s["scheduled_color"],
+            min_minutes=s["min_minutes"],
             fallback=fallback,
         ))
     frame = display.Frame(title=cfg["display"]["title"], sections=sections, error=error)
