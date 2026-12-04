@@ -192,6 +192,7 @@ class TimetableUpdater(threading.Thread):
             return self._timetable
 
 
+DATE_FORMAT = "{weekday} %d/%m/%y"
 TIMETABLE_DEFAULTS = {
     "enabled": True,
     "cache": "cache/timetable.json",
@@ -225,6 +226,7 @@ CLOCK_SCREEN_LOOKAHEAD = timedelta(minutes=60)
 def load_config(path: Path) -> dict:
     with path.open("rb") as f:
         cfg = tomllib.load(f)
+    cfg["display"].setdefault("date_format", DATE_FORMAT)
     for key in ("font", "big_font", "text_font"):
         font = Path(cfg["display"][key])
         cfg["display"][key] = font if font.is_absolute() else path.parent / font
@@ -267,6 +269,14 @@ def _show_weather(frame: display.Frame, w: weather.Weather, windy_kmh: float) ->
     frame.title_color = display.temperature_color(w.temperature)
 
 
+WEEKDAYS = ("Pn", "Wt", "Sr", "Cz", "Pt", "Sb", "Nd")  # no descenders: fits the bottom row
+
+
+def date_text(local: datetime, fmt: str) -> str:
+    """strftime with {weekday} as a short Polish day name, e.g. "Pt 04/12/26"."""
+    return local.strftime(fmt.replace("{weekday}", WEEKDAYS[local.weekday()]))
+
+
 def build_frame(cfg: dict, poller: Poller, now: datetime,
                 current_weather: weather.Weather | None = None,
                 offline: timetable.Timetable | None = None) -> tuple[display.Frame, int]:
@@ -287,6 +297,9 @@ def build_frame(cfg: dict, poller: Poller, now: datetime,
             fallback=fallback,
         ))
     frame = display.Frame(title=cfg["display"]["title"], sections=sections, error=error)
+    local = now.astimezone(WARSAW)
+    if cfg["display"]["date_format"]:
+        frame.date_text = date_text(local, cfg["display"]["date_format"])
 
     # the header shows the weather (icon + temperature) instead of the title
     windy = cfg["weather"]["windy_kmh"]
@@ -294,7 +307,6 @@ def build_frame(cfg: dict, poller: Poller, now: datetime,
         _show_weather(frame, current_weather, windy)
 
     sched = cfg["schedule"]
-    local = now.astimezone(WARSAW)
     period = period_at(local.time(), sched)
     if period == "day":
         return frame, cfg["matrix"]["brightness"]

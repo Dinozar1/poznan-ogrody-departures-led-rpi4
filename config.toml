@@ -18,6 +18,9 @@ title = "OGRODY"
 font = "fonts/4x6.bdf"              # board text; paths relative to this file
 big_font = "fonts/9x18B.bdf"        # big clock on the night / morning screen
 text_font = "fonts/5x7.bdf"         # greeting under the big clock
+# Date in the bottom row: strftime format, {weekday} = Pn Wt Sr Cz Pt Sb Nd.
+# "%d/%m/%y" for the date alone, "" to hide it.
+date_format = "{weekday} %d/%m/%y"
 
 # Times are Europe/Warsaw.
 # morning (morning_start-day_start): dimmer board, the header title is replaced

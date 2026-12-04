@@ -34,6 +34,7 @@ TEMP = (220, 220, 220)
 TEMP_HOT = (255, 140, 0)  # >= 25 C
 GREETING_MORNING = (255, 200, 60)
 GREETING_NIGHT = (120, 90, 220)
+DATE = (140, 140, 140)  # dimmer than the clock, neutral (not a departure colour)
 
 ROW_GAP = 1  # blank pixel rows between text rows
 COL_GAP = 2  # pixels between line / direction / time columns
@@ -161,6 +162,7 @@ class Frame:
     greeting_color: tuple[int, int, int] = GREETING_MORNING
     big_icons: tuple[art.Sprite, ...] = ()  # above the big clock (morning)
     night_scene: str | None = None  # art.NIGHT_SCENES name around the big clock
+    date_text: str | None = None  # bottom row of the board, e.g. "Pt 04/12/26"
 
 
 @dataclass
@@ -244,6 +246,9 @@ def render(frame: Frame, now: datetime, fonts: Fonts, abbreviations: dict[str, s
         _hline(img, y, SEPARATOR)
         y += 2
         y = _draw_section(img, y, section, n, now, font, abbreviations, pitch, width)
+    if frame.date_text:
+        # bottom row; it may take the blank row under the last departure
+        _draw_centered(img, font, height - font.ascent, plain(frame.date_text), DATE)
     return img
 
 
@@ -284,7 +289,11 @@ def _draw_centered(img: Image.Image, font: BdfFont, y: int, text: str, color) ->
 def board_rows(frame: Frame, font: BdfFont, height: int) -> list[int]:
     """Rows each section gets below the header (shrunk if they do not fit)."""
     pitch = font.height + ROW_GAP
-    return _fit_rows([s.rows for s in frame.sections], height - pitch, pitch)
+    available = height - pitch
+    if frame.date_text:
+        # the date row (no descenders) may overlap the last departure's blank row
+        available -= font.ascent - ROW_GAP
+    return _fit_rows([s.rows for s in frame.sections], available, pitch)
 
 
 def _fit_rows(rows: list[int], available: int, pitch: int) -> list[int]:
@@ -321,6 +330,8 @@ def render_text(frame: Frame, now: datetime, fonts: Fonts, abbreviations: dict[s
             label, _ = when_label(dep, now, section)
             note = "  (rozklad offline)" if section.fallback else "" if dep.realtime else "  (rozklad)"
             out.append(f"{dep.line:>3} {short_direction(dep.direction, abbreviations):12} {label:>6}{note}")
+    if frame.date_text:
+        out.append(plain(frame.date_text))
     return out
 
 

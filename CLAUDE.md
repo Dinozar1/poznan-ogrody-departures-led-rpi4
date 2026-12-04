@@ -54,6 +54,9 @@ GTFS stop_code = kod słupka PEKA. Szukanie: `python3 peka.py bollards <nazwa>`.
 - API daje odjazdy tylko ok. 30 min do przodu, to wystarcza
 - Nagłówek z aktualną godziną HH:MM:SS synchronizowaną z serwerem PEKA (getServerTime),
   po lewej zamiast "OGRODY" ikonka pogody + temperatura (rano na zmianę z powitaniem co 5 s)
+- Data w ostatnim wierszu pod autobusem, szara, wyśrodkowana, np. `Pt 04/12/26`
+  ([display] date_format, {weekday} = Pn Wt Sr Cz Pt Sb Nd bez ogonków w dół, bo
+  zajmuje wolny wiersz pod ostatnim odjazdem; "" ukrywa). Na dużym zegarze jej nie ma
 - Tryby (godziny i jasności w [schedule] w config.toml):
   rano 4:00-9:00 przyciemnione, w nagłówku zamiast "OGRODY" mała ikonka + krótkie
   powitanie (losowane co 15 min); powitanie ma być małe, wszystkie wiersze odjazdów zostają.

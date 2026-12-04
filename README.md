@@ -91,6 +91,7 @@ sudo systemctl start departures
 
 Wszystko w [`config.toml`](config.toml), po zmianie zrestartuj usługę:
 
+- `[display]` – tytuł, czcionki, format daty w dolnym wierszu (`date_format`)
 - `[stops]` – słupki, filtr linii, liczba wierszy, kolor odjazdów z rozkładu
 - `[abbreviations]` – skróty kierunków
 - `[schedule]` – godziny poranka/nocy, jasności, powitania
